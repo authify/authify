@@ -425,8 +425,15 @@ defmodule Authify.SAML.XML do
       "last_name" -> user.last_name
       "username" -> user.username
       "groups" -> get_user_groups(user)
-      _ -> nil
+      _ -> get_custom_attribute_value(user, field)
     end
+  end
+
+  # Resolves a custom attribute template placeholder against the user's
+  # stored values (e.g. `{{employee_id}}`). Returns `nil` when the attribute is
+  # unknown or has no value, so the template interpolates as empty.
+  defp get_custom_attribute_value(%User{} = user, field) do
+    Authify.Accounts.user_custom_attribute_value(user, field)
   end
 
   defp interpolate_template(template, %User{} = user) do

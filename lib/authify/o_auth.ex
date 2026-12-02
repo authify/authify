@@ -535,13 +535,66 @@ defmodule Authify.OAuth do
 
   @doc """
   Generates OIDC userinfo claims for a user based on requested scopes.
+
+  Exposed custom attributes (org-defined definitions marked for claim
+  emission) are merged into the claims when the client holds the `profile`
+  scope.
   """
   def generate_userinfo_claims(%User{} = user, scopes) do
     base_claims = %{"sub" => to_string(user.id)}
 
     scopes
     |> Enum.reduce(base_claims, &add_scope_claims(&1, &2, user))
+    |> maybe_add_custom_claims(user, scopes)
   end
+
+  @doc """
+  Returns a map of exposed custom attribute claims for a user.
+
+  Claims are only returned when the client holds the `profile` scope. Custom
+  attribute values are org-configured claims and are only emitted for
+  definitions marked `expose_in_claims`.
+  """
+  def custom_claims(%User{organization_id: organization_id} = user, scopes)
+      when is_integer(organization_id) do
+    if "profile" in scopes do
+      Authify.Accounts.list_exposed_custom_attributes(organization_id)
+      |> Enum.reduce(%{}, fn definition, acc ->
+        value = Authify.Accounts.user_custom_attribute_value(user, definition.name)
+
+        case value do
+          nil -> acc
+          "" -> acc
+          v -> Map.put(acc, definition.name, format_claim_value(definition, v))
+        end
+      end)
+    else
+      %{}
+    end
+  end
+
+  def custom_claims(_user, _scopes), do: %{}
+
+  # Merges exposed custom attributes into the claims when the client holds
+  # the profile scope. Custom attribute values are org-configured claims and
+  # are not emitted otherwise.
+  defp maybe_add_custom_claims(claims, %User{} = user, scopes) do
+    Map.merge(claims, custom_claims(user, scopes))
+  end
+
+  # Formats a stored custom attribute value for OIDC claim emission.
+  # Integers are emitted as numbers, booleans as booleans, everything else as
+  # strings.
+  defp format_claim_value(%{type: "integer"}, value) do
+    case Integer.parse(value) do
+      {int, ""} -> int
+      _ -> value
+    end
+  end
+
+  defp format_claim_value(%{type: "boolean"}, value), do: value == "true"
+
+  defp format_claim_value(_definition, value), do: value
 
   defp add_scope_claims("profile", claims, user) do
     full_name = "#{user.first_name} #{user.last_name}" |> String.trim()
