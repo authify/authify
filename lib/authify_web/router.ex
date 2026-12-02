@@ -245,6 +245,14 @@ defmodule AuthifyWeb.Router do
            OrganizationSettingsController,
            :delete_management_api_app
 
+    # Custom attributes (org-defined user attribute definitions)
+    get "/settings/custom-attributes", CustomAttributesController, :index
+    get "/settings/custom-attributes/new", CustomAttributesController, :new
+    post "/settings/custom-attributes", CustomAttributesController, :create
+    get "/settings/custom-attributes/:id/edit", CustomAttributesController, :edit
+    patch "/settings/custom-attributes/:id", CustomAttributesController, :update
+    delete "/settings/custom-attributes/:id", CustomAttributesController, :delete
+
     # Configuration management (uses Global schema for authify-global, Organization schema for others)
     get "/settings/configuration", ConfigurationController, :show
     patch "/settings/configuration", ConfigurationController, :update
