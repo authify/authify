@@ -6,8 +6,10 @@ defmodule Authify.Accounts do
   import Ecto.Query, warn: false
 
   alias Authify.Accounts.{
+    CustomAttribute,
     Organization,
     User,
+    UserCustomAttribute,
     UserEmail
   }
 
@@ -1519,4 +1521,296 @@ defmodule Authify.Accounts do
   end
 
   defp resolve_password_policy_for_user(%User{}), do: Authify.PasswordPolicy.default_policy()
+
+  ## Custom attributes
+
+  @doc """
+  Lists all custom attribute definitions for an organization, ordered by name.
+  """
+  def list_custom_attributes(organization_id) when is_integer(organization_id) do
+    CustomAttribute
+    |> where([c], c.organization_id == ^organization_id)
+    |> order_by([c], asc: c.name)
+    |> Repo.all()
+  end
+
+  @doc """
+  Gets a custom attribute definition, scoped to an organization.
+  Returns `nil` when the definition does not exist.
+  """
+  def get_custom_attribute(id, organization_id) when is_binary(id) do
+    case Integer.parse(id) do
+      {int_id, ""} -> get_custom_attribute(int_id, organization_id)
+      _ -> nil
+    end
+  end
+
+  def get_custom_attribute(id, organization_id)
+      when is_integer(id) and is_integer(organization_id) do
+    CustomAttribute
+    |> where([c], c.id == ^id and c.organization_id == ^organization_id)
+    |> Repo.one()
+  end
+
+  @doc """
+  Gets a custom attribute definition, raising when missing.
+  """
+  def get_custom_attribute!(id, organization_id) when is_binary(id) do
+    case Integer.parse(id) do
+      {int_id, ""} -> get_custom_attribute!(int_id, organization_id)
+      _ -> raise Ecto.NoResultsError, queryable: CustomAttribute
+    end
+  end
+
+  def get_custom_attribute!(id, organization_id)
+      when is_integer(id) and is_integer(organization_id) do
+    case get_custom_attribute(id, organization_id) do
+      nil -> raise Ecto.NoResultsError, queryable: CustomAttribute
+      custom_attribute -> custom_attribute
+    end
+  end
+
+  @doc """
+  Lists custom attribute definitions marked for claim emission for an organization.
+  """
+  def list_exposed_custom_attributes(organization_id) when is_integer(organization_id) do
+    CustomAttribute
+    |> where([c], c.organization_id == ^organization_id and c.expose_in_claims == true)
+    |> order_by([c], asc: c.name)
+    |> Repo.all()
+  end
+
+  @doc """
+  Creates a custom attribute definition for an organization.
+  """
+  def create_custom_attribute(organization_id, attrs)
+      when is_integer(organization_id) and is_map(attrs) do
+    %CustomAttribute{}
+    |> CustomAttribute.changeset(Map.put(attrs, "organization_id", organization_id))
+    |> Repo.insert()
+  end
+
+  @doc """
+  Updates a custom attribute definition.
+  """
+  def update_custom_attribute(%CustomAttribute{} = custom_attribute, attrs)
+      when is_map(attrs) do
+    custom_attribute
+    |> CustomAttribute.changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc """
+  Deletes a custom attribute definition. Associated user values are deleted
+  via the `on_delete: :delete_all` association.
+  """
+  def delete_custom_attribute(%CustomAttribute{} = custom_attribute) do
+    Repo.delete(custom_attribute)
+  end
+
+  @doc """
+  Returns a map of custom attribute name => stored value for a user.
+
+  Values are normalized strings (or `nil` when empty). Reads from the preloaded
+  association when present (with `:custom_attribute` preloaded), otherwise queries
+  the database.
+  """
+  def user_custom_attribute_values(%User{} = user) do
+    case user.user_custom_attributes do
+      %Ecto.Association.NotLoaded{} ->
+        user
+        |> Repo.preload(user_custom_attributes: :custom_attribute)
+        |> Map.get(:user_custom_attributes)
+        |> custom_attribute_values_to_map()
+
+      values when is_list(values) ->
+        if Enum.all?(values, fn uca -> match?(%CustomAttribute{}, uca.custom_attribute) end) do
+          custom_attribute_values_to_map(values)
+        else
+          user
+          |> Repo.preload(user_custom_attributes: :custom_attribute)
+          |> Map.get(:user_custom_attributes)
+          |> custom_attribute_values_to_map()
+        end
+    end
+  end
+
+  defp custom_attribute_values_to_map(values) do
+    Map.new(values, fn uca -> {uca.custom_attribute.name, uca.value} end)
+  end
+
+  @doc """
+  Returns the stored value for a single custom attribute by name.
+
+  Returns `nil` when the attribute is unknown or has no value.
+  """
+  def user_custom_attribute_value(%User{} = user, name) when is_binary(name) do
+    case user.user_custom_attributes do
+      %Ecto.Association.NotLoaded{} ->
+        Repo.one(
+          from u in UserCustomAttribute,
+            join: c in assoc(u, :custom_attribute),
+            where: u.user_id == ^user.id and c.name == ^name,
+            select: u.value
+        )
+
+      values when is_list(values) ->
+        if Enum.all?(values, fn uca -> match?(%CustomAttribute{}, uca.custom_attribute) end) do
+          case Enum.find(values, fn uca -> uca.custom_attribute.name == name end) do
+            nil -> nil
+            uca -> uca.value
+          end
+        else
+          Repo.one(
+            from u in UserCustomAttribute,
+              join: c in assoc(u, :custom_attribute),
+              where: u.user_id == ^user.id and c.name == ^name,
+              select: u.value
+          )
+        end
+    end
+  end
+
+  @doc """
+  Upserts a user's custom attribute values.
+
+  `values` is a map of attribute name => raw value. Every submitted name must
+  resolve to a definition in the user's organization; values are validated and
+  normalized against the definition's type. Required definitions without a
+  value (in the submitted map or already stored) cause an error.
+
+  Returns `{:ok, values_map}` on success (a map of name => normalized value)
+  or `{:error, reason}` where `reason` is a list of `{name, message}` tuples.
+  """
+  def update_user_custom_attributes(%User{} = user, values) when is_map(values) do
+    organization_id = user.organization_id
+
+    with {:ok, definitions} <- fetch_definitions(organization_id),
+         {:ok, normalized} <- normalize_values(definitions, values),
+         :ok <- ensure_required_values(user, definitions, normalized) do
+      persist_values(user, normalized)
+    end
+  end
+
+  defp fetch_definitions(nil), do: {:error, [{"_", "User has no organization"}]}
+
+  defp fetch_definitions(organization_id) do
+    definitions = list_custom_attributes(organization_id)
+    {:ok, Map.new(definitions, &{&1.name, &1})}
+  end
+
+  defp normalize_values(definitions, values) do
+    Enum.reduce_while(values, {:ok, %{}}, fn {name, raw_value}, {:ok, acc} ->
+      case Map.get(definitions, name) do
+        nil ->
+          {:halt, {:error, [{name, "is not a defined custom attribute"}]}}
+
+        %CustomAttribute{} = definition ->
+          case CustomAttribute.validate_value(definition, raw_value) do
+            {:ok, normalized_value} ->
+              {:cont, {:ok, Map.put(acc, name, normalized_value)}}
+
+            {:error, message} ->
+              {:halt, {:error, [{name, message}]}}
+          end
+      end
+    end)
+  end
+
+  defp ensure_required_values(user, definitions, normalized) do
+    missing =
+      definitions
+      |> Enum.filter(fn {_name, definition} -> definition.required end)
+      |> Enum.reject(fn {name, _definition} ->
+        normalized_value = Map.get(normalized, name)
+
+        if is_binary(normalized_value) and normalized_value != "" do
+          true
+        else
+          existing = user_custom_attribute_value(user, name)
+          is_binary(existing) and existing != ""
+        end
+      end)
+      |> Enum.map(fn {name, _definition} -> {name, "is required"} end)
+
+    case missing do
+      [] -> :ok
+      errors -> {:error, errors}
+    end
+  end
+
+  defp persist_values(user, normalized) do
+    Repo.transaction(fn ->
+      Enum.each(normalized, fn {name, normalized_value} ->
+        definition =
+          Repo.one!(
+            from c in CustomAttribute,
+              where: c.name == ^name and c.organization_id == ^user.organization_id
+          )
+
+        upsert_user_custom_attribute(user, definition, normalized_value)
+      end)
+
+      user_custom_attribute_values(Repo.preload(user, user_custom_attributes: :custom_attribute))
+    end)
+    |> case do
+      {:ok, values} -> {:ok, values}
+      {:error, reason} -> {:error, [{"_", "Failed to save custom attributes: #{inspect(reason)}"}]}
+    end
+  end
+
+  defp upsert_user_custom_attribute(user, definition, nil) do
+    # Empty value: delete any existing row.
+    from(u in UserCustomAttribute,
+      where: u.user_id == ^user.id and u.custom_attribute_id == ^definition.id
+    )
+    |> Repo.delete_all()
+  end
+
+  defp upsert_user_custom_attribute(user, definition, value) do
+    existing =
+      Repo.one(
+        from u in UserCustomAttribute,
+          where: u.user_id == ^user.id and u.custom_attribute_id == ^definition.id
+      )
+
+    if existing do
+      existing
+      |> UserCustomAttribute.changeset(%{"value" => value})
+      |> Repo.update!()
+    else
+      %UserCustomAttribute{}
+      |> UserCustomAttribute.changeset(%{
+        "user_id" => user.id,
+        "custom_attribute_id" => definition.id,
+        "value" => value
+      })
+      |> Repo.insert!()
+    end
+  end
+
+  @doc """
+  Lists users in an organization whose custom attribute values match the given
+  search term. `attribute_name` must resolve to a definition in the organization;
+  an unknown name returns an empty list.
+  """
+  def list_users_by_custom_attribute(organization_id, attribute_name, search_term)
+      when is_integer(organization_id) and is_binary(attribute_name) and is_binary(search_term) do
+    search_pattern = "%#{search_term}%"
+
+    from(u in User,
+      join: uca in UserCustomAttribute,
+      on: uca.user_id == u.id,
+      join: ca in CustomAttribute,
+      on: ca.id == uca.custom_attribute_id,
+      where: u.organization_id == ^organization_id,
+      where: ca.name == ^attribute_name,
+      where: like(uca.value, ^search_pattern),
+      preload: [:organization],
+      distinct: true
+    )
+    |> Repo.all()
+  end
+
+  def list_users_by_custom_attribute(_organization_id, _attribute_name, _search_term), do: []
 end
