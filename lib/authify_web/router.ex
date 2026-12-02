@@ -182,6 +182,7 @@ defmodule AuthifyWeb.Router do
     get "/profile", ProfileController, :show
     get "/profile/edit", ProfileController, :edit
     patch "/profile", ProfileController, :update
+    patch "/profile/custom-attributes", ProfileController, :update_custom_attributes
     get "/profile/password", ProfileController, :edit_password
     patch "/profile/password", ProfileController, :update_password
     post "/profile/resend-verification", ProfileController, :resend_verification
@@ -266,6 +267,7 @@ defmodule AuthifyWeb.Router do
     post "/users/:id/verify_email", UsersController, :verify_primary_email
     patch "/users/:id/disable", UsersController, :disable_user
     patch "/users/:id/enable", UsersController, :enable_user
+    patch "/users/:id/custom-attributes", UsersController, :update_custom_attributes
     post "/users/:id/mfa/unlock", UsersController, :unlock_mfa
     post "/users/:id/mfa/reset", UsersController, :reset_mfa
 

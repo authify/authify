@@ -103,13 +103,20 @@ defmodule AuthifyWeb.UsersController do
     end
   end
 
-  defp render_user_show(conn, target_user, invitations, user, organization, is_global_view) do
+  defp render_user_show(conn, target_user, invitations, user, organization, is_global_view, custom_attribute_errors \\ []) do
     # Load MFA data for admin view
     mfa_assigns = load_mfa_data(target_user)
 
     # Preload emails for target_user
-    target_user = Authify.Repo.preload(target_user, :emails)
+    target_user = Authify.Repo.preload(target_user, [:emails, user_custom_attributes: :custom_attribute])
     primary_email = User.get_primary_email(target_user)
+
+    custom_attributes = Accounts.list_custom_attributes(organization.id)
+    custom_attribute_values = Accounts.user_custom_attribute_values(target_user)
+    custom_attribute_errors =
+      Enum.reduce(custom_attribute_errors, %{}, fn {name, message}, acc ->
+        Map.put(acc, name, message)
+      end)
 
     render(conn, :show,
       user: user,
@@ -119,11 +126,56 @@ defmodule AuthifyWeb.UsersController do
       target_user_email_verified: primary_email.verified_at != nil,
       invitations: invitations,
       is_global_view: is_global_view,
+      custom_attributes: custom_attributes,
+      custom_attribute_values: custom_attribute_values,
+      custom_attribute_errors: custom_attribute_errors,
       backup_codes_count: mfa_assigns.backup_codes_count,
       trusted_devices_count: mfa_assigns.trusted_devices_count,
       lockout: mfa_assigns.lockout,
       webauthn_credentials_count: mfa_assigns.webauthn_credentials_count
     )
+  end
+
+  @doc """
+  Updates a user's custom attribute values.
+
+  `params` is a flat map of attribute name => value. The target user is scoped
+  to the current organization (any user for the global organization).
+  """
+  def update_custom_attributes(conn, %{"id" => id, "custom_attribute" => values})
+      when is_map(values) do
+    organization = conn.assigns.current_organization
+
+    target_user =
+      if organization.slug == "authify-global" do
+        Accounts.get_user_globally!(id)
+      else
+        user = Accounts.get_user!(id)
+
+        if Accounts.User.member_of?(user, organization.id) do
+          user
+        else
+          conn
+          |> put_status(:not_found)
+          |> put_view(AuthifyWeb.ErrorHTML)
+          |> render(:"404")
+          |> halt()
+        end
+      end
+
+    case Accounts.update_user_custom_attributes(target_user, values) do
+      {:ok, _values} ->
+        conn
+        |> put_flash(:info, "Custom attributes updated successfully.")
+        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+
+      {:error, errors} ->
+        invitations = Invitations.list_invitations_by_inviter(target_user.id)
+
+        conn
+        |> put_flash(:error, "Could not update custom attributes. Please check the errors below.")
+        |> render_user_show(target_user, invitations, conn.assigns.current_user, organization, organization.slug == "authify-global", errors)
+    end
   end
 
   # Load MFA-related data for a user (covers both TOTP and WebAuthn)

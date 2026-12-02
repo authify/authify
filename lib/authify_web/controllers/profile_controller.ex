@@ -27,12 +27,35 @@ defmodule AuthifyWeb.ProfileController do
     organization = conn.assigns.current_organization
     changeset = Accounts.change_user_form(current_user)
 
+    render_edit(conn, changeset, current_user, organization)
+  end
+
+  # Shared render for the edit page: loads the self-service custom attribute
+  # definitions and the user's stored values so the form can be pre-filled.
+  defp render_edit(conn, changeset, current_user, organization, custom_attribute_errors \\ []) do
+    current_user = Authify.Repo.preload(current_user, [:emails, user_custom_attributes: :custom_attribute])
+
+    self_service_attributes =
+      organization.id
+      |> Accounts.list_custom_attributes()
+      |> Enum.filter(& &1.self_service)
+
+    custom_attribute_values = Accounts.user_custom_attribute_values(current_user)
+
+    custom_attribute_errors =
+      Enum.reduce(custom_attribute_errors, %{}, fn {name, message}, acc ->
+        Map.put(acc, name, message)
+      end)
+
     render(conn, :edit,
       user: current_user,
       organization: organization,
       changeset: changeset,
       locale_options: Authify.LocaleHelpers.locale_options(),
-      timezone_options: Authify.LocaleHelpers.timezone_options()
+      timezone_options: Authify.LocaleHelpers.timezone_options(),
+      self_service_attributes: self_service_attributes,
+      custom_attribute_values: custom_attribute_values,
+      custom_attribute_errors: custom_attribute_errors
     )
   end
 
@@ -55,13 +78,43 @@ defmodule AuthifyWeb.ProfileController do
           extra_metadata: %{"source" => "web"}
         )
 
-        render(conn, :edit,
-          user: current_user,
-          organization: organization,
-          changeset: changeset,
-          locale_options: Authify.LocaleHelpers.locale_options(),
-          timezone_options: Authify.LocaleHelpers.timezone_options()
-        )
+        render_edit(conn, changeset, current_user, organization)
+    end
+  end
+
+  @doc """
+  Updates the current user's self-service custom attribute values.
+
+  Only definitions marked `self_service` are editable here. `params` is a flat
+  map of attribute name => value. Required definitions must still have values
+  after the update.
+  """
+  def update_custom_attributes(conn, %{"custom_attribute" => values}) when is_map(values) do
+    current_user = conn.assigns.current_user
+    organization = conn.assigns.current_organization
+
+    # Only self-service attributes are editable by the user; silently drop
+    # any other names that were submitted.
+    self_service_names =
+      organization.id
+      |> Accounts.list_custom_attributes()
+      |> Enum.filter(& &1.self_service)
+      |> MapSet.new(& &1.name)
+
+    values = Map.take(values, MapSet.to_list(self_service_names))
+
+    case Accounts.update_user_custom_attributes(current_user, values) do
+      {:ok, _values} ->
+        conn
+        |> put_flash(:info, "Custom attributes updated successfully.")
+        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/profile")
+
+      {:error, errors} ->
+        changeset = Accounts.change_user_form(current_user)
+
+        conn
+        |> put_flash(:error, "Could not update custom attributes. Please check the errors below.")
+        |> render_edit(changeset, current_user, organization, errors)
     end
   end
 
