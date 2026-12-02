@@ -36,7 +36,9 @@ defmodule Authify.CustomAttributesTest do
                  "type" => "string"
                })
 
-      assert "must start with a lowercase letter and contain only lowercase letters, numbers, and underscores" in errors_on(changeset).name
+      assert "must start with a lowercase letter and contain only lowercase letters, numbers, and underscores" in errors_on(
+               changeset
+             ).name
     end
 
     test "rejects invalid types" do
@@ -73,8 +75,17 @@ defmodule Authify.CustomAttributesTest do
       org = organization_fixture()
       other_org = organization_fixture()
 
-      assert {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
-      assert {:ok, _} = Accounts.create_custom_attribute(other_org.id, %{"name" => "employee_id", "type" => "string"})
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string"
+               })
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(other_org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string"
+               })
 
       definitions = Accounts.list_custom_attributes(org.id)
 
@@ -87,7 +98,10 @@ defmodule Authify.CustomAttributesTest do
       user = user_for_organization_fixture(org)
 
       assert {:ok, definition} =
-               Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string"
+               })
 
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-1"})
       assert Accounts.user_custom_attribute_value(user, "employee_id") == "E-1"
@@ -102,11 +116,19 @@ defmodule Authify.CustomAttributesTest do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
-      {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
-      {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "department", "type" => "string"})
+      {:ok, _} =
+        Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
+
+      {:ok, _} =
+        Accounts.create_custom_attribute(org.id, %{"name" => "department", "type" => "string"})
+
       {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "age", "type" => "integer"})
-      {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "is_active", "type" => "boolean"})
-      {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "hire_date", "type" => "date"})
+
+      {:ok, _} =
+        Accounts.create_custom_attribute(org.id, %{"name" => "is_active", "type" => "boolean"})
+
+      {:ok, _} =
+        Accounts.create_custom_attribute(org.id, %{"name" => "hire_date", "type" => "date"})
 
       %{org: org, user: user}
     end
@@ -115,7 +137,9 @@ defmodule Authify.CustomAttributesTest do
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"age" => "42"})
       assert Accounts.user_custom_attribute_value(user, "age") == "42"
 
-      assert {:error, errors} = Accounts.update_user_custom_attributes(user, %{"age" => "not-a-number"})
+      assert {:error, errors} =
+               Accounts.update_user_custom_attributes(user, %{"age" => "not-a-number"})
+
       assert Enum.any?(errors, fn {name, msg} -> name == "age" and msg =~ "whole number" end)
     end
 
@@ -126,30 +150,48 @@ defmodule Authify.CustomAttributesTest do
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"is_active" => "no"})
       assert Accounts.user_custom_attribute_value(user, "is_active") == "false"
 
-      assert {:error, errors} = Accounts.update_user_custom_attributes(user, %{"is_active" => "maybe"})
+      assert {:error, errors} =
+               Accounts.update_user_custom_attributes(user, %{"is_active" => "maybe"})
+
       assert Enum.any?(errors, fn {name, _msg} -> name == "is_active" end)
     end
 
     test "validates date values", %{user: user} do
-      assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"hire_date" => "2026-01-15"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{"hire_date" => "2026-01-15"})
+
       assert Accounts.user_custom_attribute_value(user, "hire_date") == "2026-01-15"
 
-      assert {:error, errors} = Accounts.update_user_custom_attributes(user, %{"hire_date" => "01/15/2026"})
+      assert {:error, errors} =
+               Accounts.update_user_custom_attributes(user, %{"hire_date" => "01/15/2026"})
+
       assert Enum.any?(errors, fn {name, _msg} -> name == "hire_date" end)
     end
 
     test "rejects unknown attribute names", %{user: user} do
-      assert {:error, errors} = Accounts.update_user_custom_attributes(user, %{"nonexistent" => "x"})
-      assert Enum.any?(errors, fn {name, msg} -> name == "nonexistent" and msg =~ "not a defined custom attribute" end)
+      assert {:error, errors} =
+               Accounts.update_user_custom_attributes(user, %{"nonexistent" => "x"})
+
+      assert Enum.any?(errors, fn {name, msg} ->
+               name == "nonexistent" and msg =~ "not a defined custom attribute"
+             end)
     end
 
     test "rejects required attributes that are missing", %{org: org, user: user} do
-      assert {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "required_attr", "type" => "string", "required" => true})
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "required_attr",
+                 "type" => "string",
+                 "required" => true
+               })
 
-      assert {:error, errors} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-1"})
+      assert {:error, errors} =
+               Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-1"})
+
       assert Enum.any?(errors, fn {name, msg} -> name == "required_attr" and msg =~ "required" end)
 
-      assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"required_attr" => "value"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{"required_attr" => "value"})
     end
 
     test "clears a stored value when the submitted value is empty", %{user: user} do
@@ -161,15 +203,20 @@ defmodule Authify.CustomAttributesTest do
     end
 
     test "lists users filtered by a custom attribute value", %{org: org, user: user} do
-      assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"department" => "Engineering"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{"department" => "Engineering"})
 
       other_user = user_for_organization_fixture(org)
-      assert {:ok, _} = Accounts.update_user_custom_attributes(other_user, %{"department" => "Sales"})
+
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(other_user, %{"department" => "Sales"})
 
       assert [found] = Accounts.list_users_by_custom_attribute(org.id, "department", "Engin")
       assert found.id == user.id
 
-      assert [found_other] = Accounts.list_users_by_custom_attribute(org.id, "department", "Sales")
+      assert [found_other] =
+               Accounts.list_users_by_custom_attribute(org.id, "department", "Sales")
+
       assert found_other.id == other_user.id
     end
   end
@@ -179,7 +226,12 @@ defmodule Authify.CustomAttributesTest do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
-      assert {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string"
+               })
+
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
 
       sp =
@@ -199,7 +251,11 @@ defmodule Authify.CustomAttributesTest do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
-      assert {:ok, _} = Accounts.create_custom_attribute(org.id, %{"name" => "employee_id", "type" => "string"})
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string"
+               })
 
       sp =
         service_provider_fixture(%{
@@ -287,7 +343,11 @@ defmodule Authify.CustomAttributesTest do
                  "expose_in_claims" => true
                })
 
-      assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"department_count" => "3", "is_manager" => "true"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{
+                 "department_count" => "3",
+                 "is_manager" => "true"
+               })
 
       claims = OAuth.generate_userinfo_claims(user, ["profile"])
 
@@ -338,5 +398,4 @@ defmodule Authify.CustomAttributesTest do
       assert Enum.map(exposed, & &1.name) == ["employee_id"]
     end
   end
-
 end

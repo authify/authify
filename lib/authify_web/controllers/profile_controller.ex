@@ -33,7 +33,8 @@ defmodule AuthifyWeb.ProfileController do
   # Shared render for the edit page: loads the self-service custom attribute
   # definitions and the user's stored values so the form can be pre-filled.
   defp render_edit(conn, changeset, current_user, organization, custom_attribute_errors \\ []) do
-    current_user = Authify.Repo.preload(current_user, [:emails, user_custom_attributes: :custom_attribute])
+    current_user =
+      Authify.Repo.preload(current_user, [:emails, user_custom_attributes: :custom_attribute])
 
     self_service_attributes =
       organization.id

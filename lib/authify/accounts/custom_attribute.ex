@@ -70,7 +70,8 @@ defmodule Authify.Accounts.CustomAttribute do
     |> validate_required([:name, :type, :organization_id])
     |> validate_length(:name, min: 2, max: 64)
     |> validate_format(:name, ~r/^[a-z][a-z0-9_]*$/,
-      message: "must start with a lowercase letter and contain only lowercase letters, numbers, and underscores"
+      message:
+        "must start with a lowercase letter and contain only lowercase letters, numbers, and underscores"
     )
     |> validate_inclusion(:type, @types)
     |> validate_length(:description, max: 500)
@@ -90,36 +91,38 @@ defmodule Authify.Accounts.CustomAttribute do
   def validate_value(%__MODULE__{type: type}, value) do
     trimmed = value |> to_string() |> String.trim()
 
-    cond do
-      trimmed == "" ->
-        {:ok, nil}
-
-      type == "string" ->
-        {:ok, trimmed}
-
-      type == "integer" ->
-        case Integer.parse(trimmed) do
-          {int, ""} -> {:ok, Integer.to_string(int)}
-          _ -> {:error, "must be a whole number"}
-        end
-
-      type == "boolean" ->
-        case String.downcase(trimmed) do
-          v when v in ["true", "t", "1", "yes", "y", "on"] -> {:ok, "true"}
-          v when v in ["false", "f", "0", "no", "n", "off"] -> {:ok, "false"}
-          _ -> {:error, "must be true or false"}
-        end
-
-      type == "date" ->
-        case Date.from_iso8601(trimmed) do
-          {:ok, date} -> {:ok, Date.to_iso8601(date)}
-          {:error, _} -> {:error, "must be a valid date (YYYY-MM-DD)"}
-        end
-
-      true ->
-        {:error, "unsupported type"}
+    if trimmed == "" do
+      {:ok, nil}
+    else
+      validate_by_type(type, trimmed)
     end
   end
+
+  defp validate_by_type("string", trimmed), do: {:ok, trimmed}
+
+  defp validate_by_type("integer", trimmed) do
+    case Integer.parse(trimmed) do
+      {int, ""} -> {:ok, Integer.to_string(int)}
+      _ -> {:error, "must be a whole number"}
+    end
+  end
+
+  defp validate_by_type("boolean", trimmed) do
+    case String.downcase(trimmed) do
+      v when v in ["true", "t", "1", "yes", "y", "on"] -> {:ok, "true"}
+      v when v in ["false", "f", "0", "no", "n", "off"] -> {:ok, "false"}
+      _ -> {:error, "must be true or false"}
+    end
+  end
+
+  defp validate_by_type("date", trimmed) do
+    case Date.from_iso8601(trimmed) do
+      {:ok, date} -> {:ok, Date.to_iso8601(date)}
+      {:error, _} -> {:error, "must be a valid date (YYYY-MM-DD)"}
+    end
+  end
+
+  defp validate_by_type(_type, _trimmed), do: {:error, "unsupported type"}
 
   @doc """
   Formats a stored value for display.

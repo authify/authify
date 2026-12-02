@@ -272,13 +272,17 @@
                           <option value="">Not set</option>
                           <option
                             value="true"
-                            selected={Map.get(@custom_attribute_values, definition.name) == "true"}
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "true"
+                            }
                           >
                             Yes
                           </option>
                           <option
                             value="false"
-                            selected={Map.get(@custom_attribute_values, definition.name) == "false"}
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "false"
+                            }
                           >
                             No
                           </option>

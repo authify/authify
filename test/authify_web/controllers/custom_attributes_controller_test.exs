@@ -13,14 +13,22 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       %{organization: organization, admin_user: admin_user}
     end
 
-    test "renders empty state when no definitions exist", %{conn: conn, admin_user: admin_user, organization: organization} do
+    test "renders empty state when no definitions exist", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
       conn = log_in_user(conn, admin_user)
       conn = get(conn, ~p"/#{organization.slug}/settings/custom-attributes")
 
       assert html_response(conn, 200) =~ "No Custom Attributes Yet"
     end
 
-    test "lists existing definitions", %{conn: conn, admin_user: admin_user, organization: organization} do
+    test "lists existing definitions", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
       {:ok, _} =
         Accounts.create_custom_attribute(organization.id, %{
           "name" => "employee_id",
@@ -56,7 +64,11 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       %{organization: organization, admin_user: admin_user}
     end
 
-    test "creates a custom attribute", %{conn: conn, admin_user: admin_user, organization: organization} do
+    test "creates a custom attribute", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
       conn = log_in_user(conn, admin_user)
 
       conn =
@@ -75,7 +87,11 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       assert definition.type == "string"
     end
 
-    test "re-renders the form with errors on invalid input", %{conn: conn, admin_user: admin_user, organization: organization} do
+    test "re-renders the form with errors on invalid input", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
       conn = log_in_user(conn, admin_user)
 
       conn =
@@ -105,7 +121,12 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       %{organization: organization, admin_user: admin_user, definition: definition}
     end
 
-    test "updates a custom attribute", %{conn: conn, admin_user: admin_user, organization: organization, definition: definition} do
+    test "updates a custom attribute", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization,
+      definition: definition
+    } do
       conn = log_in_user(conn, admin_user)
 
       conn =
@@ -141,7 +162,12 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       %{organization: organization, admin_user: admin_user, definition: definition}
     end
 
-    test "deletes a custom attribute", %{conn: conn, admin_user: admin_user, organization: organization, definition: definition} do
+    test "deletes a custom attribute", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization,
+      definition: definition
+    } do
       conn = log_in_user(conn, admin_user)
 
       conn =

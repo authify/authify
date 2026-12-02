@@ -103,16 +103,27 @@ defmodule AuthifyWeb.UsersController do
     end
   end
 
-  defp render_user_show(conn, target_user, invitations, user, organization, is_global_view, custom_attribute_errors \\ []) do
+  defp render_user_show(
+         conn,
+         target_user,
+         invitations,
+         user,
+         organization,
+         is_global_view,
+         custom_attribute_errors \\ []
+       ) do
     # Load MFA data for admin view
     mfa_assigns = load_mfa_data(target_user)
 
     # Preload emails for target_user
-    target_user = Authify.Repo.preload(target_user, [:emails, user_custom_attributes: :custom_attribute])
+    target_user =
+      Authify.Repo.preload(target_user, [:emails, user_custom_attributes: :custom_attribute])
+
     primary_email = User.get_primary_email(target_user)
 
     custom_attributes = Accounts.list_custom_attributes(organization.id)
     custom_attribute_values = Accounts.user_custom_attribute_values(target_user)
+
     custom_attribute_errors =
       Enum.reduce(custom_attribute_errors, %{}, fn {name, message}, acc ->
         Map.put(acc, name, message)
@@ -174,7 +185,14 @@ defmodule AuthifyWeb.UsersController do
 
         conn
         |> put_flash(:error, "Could not update custom attributes. Please check the errors below.")
-        |> render_user_show(target_user, invitations, conn.assigns.current_user, organization, organization.slug == "authify-global", errors)
+        |> render_user_show(
+          target_user,
+          invitations,
+          conn.assigns.current_user,
+          organization,
+          organization.slug == "authify-global",
+          errors
+        )
     end
   end
 

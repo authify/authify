@@ -76,7 +76,8 @@ defmodule AuthifyWeb.UsersCustomAttributesTest do
       organization: organization,
       regular_user: regular_user
     } do
-      assert {:ok, _} = Accounts.update_user_custom_attributes(regular_user, %{"employee_id" => "E-123"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(regular_user, %{"employee_id" => "E-123"})
 
       conn =
         patch(conn, ~p"/#{organization.slug}/users/#{regular_user.id}/custom-attributes", %{
@@ -94,7 +95,8 @@ defmodule AuthifyWeb.UsersCustomAttributesTest do
       organization: organization,
       regular_user: regular_user
     } do
-      assert {:ok, _} = Accounts.update_user_custom_attributes(regular_user, %{"employee_id" => "E-123"})
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(regular_user, %{"employee_id" => "E-123"})
 
       conn = get(conn, ~p"/#{organization.slug}/users/#{regular_user.id}")
 

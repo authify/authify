@@ -1754,8 +1754,11 @@ defmodule Authify.Accounts do
       user_custom_attribute_values(Repo.preload(user, user_custom_attributes: :custom_attribute))
     end)
     |> case do
-      {:ok, values} -> {:ok, values}
-      {:error, reason} -> {:error, [{"_", "Failed to save custom attributes: #{inspect(reason)}"}]}
+      {:ok, values} ->
+        {:ok, values}
+
+      {:error, reason} ->
+        {:error, [{"_", "Failed to save custom attributes: #{inspect(reason)}"}]}
     end
   end
 

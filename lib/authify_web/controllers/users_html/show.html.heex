@@ -211,7 +211,9 @@
             <div class="card-body">
               <form
                 method="post"
-                action={~p"/#{@current_organization.slug}/users/#{@target_user.id}/custom-attributes"}
+                action={
+                  ~p"/#{@current_organization.slug}/users/#{@target_user.id}/custom-attributes"
+                }
                 id="custom-attributes-form"
               >
                 <input type="hidden" name="_method" value="patch" />
@@ -244,13 +246,17 @@
                           <option value="">Not set</option>
                           <option
                             value="true"
-                            selected={Map.get(@custom_attribute_values, definition.name) == "true"}
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "true"
+                            }
                           >
                             Yes
                           </option>
                           <option
                             value="false"
-                            selected={Map.get(@custom_attribute_values, definition.name) == "false"}
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "false"
+                            }
                           >
                             No
                           </option>

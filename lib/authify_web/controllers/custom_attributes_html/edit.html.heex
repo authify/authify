@@ -27,7 +27,9 @@
           <div class="card-body">
             <.form
               for={@changeset}
-              action={~p"/#{@current_organization.slug}/settings/custom-attributes/#{@definition.id}"}
+              action={
+                ~p"/#{@current_organization.slug}/settings/custom-attributes/#{@definition.id}"
+              }
               method="patch"
               id="custom-attribute-form"
             >

@@ -24,7 +24,8 @@ defmodule AuthifyWeb.CustomAttributesController do
     render(conn, :new,
       user: user,
       organization: organization,
-      changeset: Authify.Accounts.CustomAttribute.changeset(%Authify.Accounts.CustomAttribute{}, %{}),
+      changeset:
+        Authify.Accounts.CustomAttribute.changeset(%Authify.Accounts.CustomAttribute{}, %{}),
       params: %{},
       page_title: "New Custom Attribute"
     )

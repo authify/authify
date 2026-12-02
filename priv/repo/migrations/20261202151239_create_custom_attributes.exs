@@ -19,7 +19,10 @@ defmodule Authify.Repo.Migrations.CreateCustomAttributes do
 
     create table(:user_custom_attributes) do
       add :user_id, references(:users, on_delete: :delete_all), null: false
-      add :custom_attribute_id, references(:custom_attributes, on_delete: :delete_all), null: false
+
+      add :custom_attribute_id, references(:custom_attributes, on_delete: :delete_all),
+        null: false
+
       add :value, :string
 
       timestamps(type: :utc_datetime)
