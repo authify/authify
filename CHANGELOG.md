@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-03
+
+### Added
+
+- Org-defined custom attributes for SAML/OIDC claims: definitions are org-scoped (`custom_attributes`), typed (string/integer/boolean/date), required/self-service configurable, and emitted as OIDC claims (userinfo and ID token) when the client holds the attribute's configured `claim_scope`. Custom attributes can also be mapped into SAML assertions via `{{name}}` templates. Admin UI at `/settings/custom-attributes`, per-user value editing in the admin user page and self-service in the profile page
+- Org-defined custom scopes: an organization admin can define custom scopes (e.g. `employee_extended_info`) that OAuth applications can register and clients can request end to end — application registration, request validation, the consent screen, and OIDC discovery. Custom scopes gate custom attribute claims, so an attribute whose `claim_scope` is a custom scope now surfaces. Custom scopes are OAuth-only and do not apply to Personal Access Tokens or Management API applications. Admin UI at `/settings/custom-scopes`
+- The consent screen now shows a description of each requested custom scope, plus the custom attributes it gates (names and descriptions), so users understand what data they are granting
+- The application form lists org custom scopes in a datalist and in the scope help modal
+
+### Changed
+
+- Custom attribute `claim_scope` is now hard-validated against known scopes (built-in OAuth or org-defined custom), so an admin cannot set a scope no client can ever request
+- OIDC discovery `scopes_supported` now advertises the org's custom scopes alongside the built-in OAuth scopes
+- Dependency bumps: `wax` 0.7.0 → 0.7.1, `libcluster` 3.6.0 → 3.6.1, `eqrcode` 0.2.1 → 0.3.0, `bcrypt_elixir` 3.3.2 → 4.0.0, and dev-only `lazy_html` 0.1.15 → 0.1.16
+
 ## [0.28.2] - 2026-11-25
 
 ### Security
@@ -984,7 +999,8 @@ Initial release of Authify - Multi-tenant Identity Provider
 - Req for HTTP client operations
 - Prometheus metrics with telemetry
 - Bandit web server
-[Unreleased]: https://github.com/authify/authify/compare/v0.28.2...HEAD
+[Unreleased]: https://github.com/authify/authify/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/authify/authify/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/authify/authify/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/authify/authify/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/authify/authify/compare/v0.27.0...v0.28.0

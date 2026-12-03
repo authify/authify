@@ -39,6 +39,37 @@ defmodule AuthifyWeb.OIDCControllerTest do
       assert "team" in response["claims_supported"]
       assert "title" in response["claims_supported"]
     end
+
+    test "advertises org-defined custom scopes in scopes_supported", %{conn: conn} do
+      organization = organization_fixture()
+
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info",
+                 "description" => "Extended employee information"
+               })
+
+      conn = get(conn, ~p"/#{organization.slug}/.well-known/openid-configuration")
+      response = json_response(conn, 200)
+
+      assert "employee_extended_info" in response["scopes_supported"]
+      assert "openid" in response["scopes_supported"]
+    end
+
+    test "does not advertise custom scopes from other organizations", %{conn: conn} do
+      organization = organization_fixture()
+      other_org = organization_fixture()
+
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(other_org.id, %{
+                 "name" => "other_org_scope"
+               })
+
+      conn = get(conn, ~p"/#{organization.slug}/.well-known/openid-configuration")
+      response = json_response(conn, 200)
+
+      refute "other_org_scope" in response["scopes_supported"]
+    end
   end
 
   describe "jwks" do

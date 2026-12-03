@@ -401,6 +401,11 @@ defmodule AuthifyWeb.OAuthController do
   defp render_consent_screen(conn, application, redirect_uri, scopes, params) do
     organization = conn.assigns.current_organization
 
+    custom_scopes = Authify.Accounts.custom_scope_map(organization.id)
+
+    custom_attributes =
+      Authify.Accounts.list_claim_attributes_for_scopes(organization.id, scopes)
+
     conn
     |> put_root_layout(false)
     |> render(:consent, %{
@@ -411,7 +416,9 @@ defmodule AuthifyWeb.OAuthController do
       code_challenge: params["code_challenge"],
       code_challenge_method: params["code_challenge_method"],
       nonce: params["nonce"],
-      organization: organization
+      organization: organization,
+      custom_scopes: custom_scopes,
+      custom_attributes: custom_attributes
     })
   end
 

@@ -232,7 +232,9 @@ defmodule Authify.OAuth.Application do
       valid_scopes =
         case scope_type do
           :oauth ->
-            Authify.Scopes.oauth_scopes() ++ Authify.Scopes.management_api_scopes()
+            Authify.Scopes.oauth_scopes() ++
+              Authify.Scopes.management_api_scopes() ++
+              org_custom_scope_names(changeset)
 
           :management_api ->
             Authify.Scopes.management_api_scopes() ++ Authify.Scopes.scim_scopes()
@@ -263,7 +265,9 @@ defmodule Authify.OAuth.Application do
       valid_scopes =
         case application.application_type do
           "oauth2_app" ->
-            Authify.Scopes.oauth_scopes() ++ Authify.Scopes.management_api_scopes()
+            Authify.Scopes.oauth_scopes() ++
+              Authify.Scopes.management_api_scopes() ++
+              org_custom_scope_names(changeset)
 
           "management_api_app" ->
             Authify.Scopes.management_api_scopes() ++ Authify.Scopes.scim_scopes()
@@ -283,6 +287,16 @@ defmodule Authify.OAuth.Application do
       else
         put_scope_assoc(changeset, scopes)
       end
+    end
+  end
+
+  # Org-defined custom scopes are available to OAuth applications (and only
+  # OAuth applications) in the organization. Returns the names of the
+  # organization's custom scopes; empty when the organization is unknown.
+  defp org_custom_scope_names(%Ecto.Changeset{} = changeset) do
+    case get_field(changeset, :organization_id) do
+      nil -> []
+      org_id -> Authify.Accounts.list_custom_scope_names(org_id)
     end
   end
 

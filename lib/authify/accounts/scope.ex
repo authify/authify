@@ -29,13 +29,18 @@ defmodule Authify.Accounts.Scope do
     )
   end
 
+  # Scope names are validated for format here; org-aware validation (against
+  # the organization's built-in and org-defined custom scopes) happens in the
+  # scopeable changesets (e.g. OAuth.Application, PersonalAccessToken), which
+  # know the organization context. Scope rows are inserted via `put_assoc`
+  # with bare `%Scope{}` structs, so this validation is defensive.
   defp validate_scope(changeset) do
     case get_field(changeset, :scope) do
       nil ->
         changeset
 
       scope_value ->
-        if scope_value in Authify.Scopes.all_valid_scopes() do
+        if Regex.match?(~r/^[a-z0-9_:.-]{2,256}$/, scope_value) do
           changeset
         else
           add_error(changeset, :scope, "is not a valid scope")

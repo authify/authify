@@ -1,0 +1,112 @@
+<.two_column_layout flash={@flash}>
+  <:sidebar>
+    <.organization_sidebar
+      user={@user}
+      organization={@organization}
+      current_page="organization_settings"
+    />
+  </:sidebar>
+  <:main>
+    <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+      <h1 class="h2">
+        <i class="bi bi-key"></i> Custom Scopes
+      </h1>
+      <div class="btn-toolbar mb-2 mb-md-0">
+        <div class="btn-group me-2">
+          <a
+            href={~p"/#{@current_organization.slug}/settings/custom-scopes/new"}
+            class="btn btn-primary btn-sm"
+          >
+            <i class="bi bi-plus-circle"></i> New Custom Scope
+          </a>
+          <a
+            href={~p"/#{@current_organization.slug}/settings"}
+            class="btn btn-outline-secondary btn-sm"
+          >
+            <i class="bi bi-arrow-left"></i> Back to Settings
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="row mb-4">
+      <div class="col-12">
+        <div class="alert alert-info">
+          <h6 class="alert-heading">
+            <i class="bi bi-info-circle"></i> About Custom Scopes
+          </h6>
+          <p class="mb-0">
+            Custom scopes let you define organization-specific OAuth2/OIDC scopes
+            (e.g. <code>employee_extended_info</code>) that your applications can request and users can consent to.
+            Custom scopes gate custom attribute claims: a custom attribute is emitted as an OIDC claim
+            when the client holds the attribute's configured <code>claim_scope</code>.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <%= if @definitions == [] do %>
+      <div class="text-center py-5">
+        <i class="bi bi-key display-1 text-muted"></i>
+        <h3 class="mt-3">No Custom Scopes Yet</h3>
+        <p class="text-muted mb-4">
+          Define your first custom scope to start gating custom attribute claims.
+        </p>
+        <a
+          href={~p"/#{@current_organization.slug}/settings/custom-scopes/new"}
+          class="btn btn-primary"
+        >
+          <i class="bi bi-plus-circle"></i> Create Your First Custom Scope
+        </a>
+      </div>
+    <% else %>
+      <div class="row">
+        <%= for definition <- @definitions do %>
+          <div class="col-lg-6 mb-4">
+            <div class="card">
+              <div class="card-header d-flex justify-content-between align-items-center">
+                <h6 class="card-title mb-0">
+                  <code>{definition.name}</code>
+                </h6>
+              </div>
+              <div class="card-body">
+                <%= if definition.description do %>
+                  <p class="text-muted small mb-3">{definition.description}</p>
+                <% else %>
+                  <p class="text-muted small mb-3">No description</p>
+                <% end %>
+                <div class="d-flex gap-2">
+                  <a
+                    href={
+                      ~p"/#{@current_organization.slug}/settings/custom-scopes/#{definition.id}/edit"
+                    }
+                    class="btn btn-outline-secondary btn-sm"
+                  >
+                    <i class="bi bi-pencil"></i> Edit
+                  </a>
+                  <form
+                    method="post"
+                    action={
+                      ~p"/#{@current_organization.slug}/settings/custom-scopes/#{definition.id}"
+                    }
+                    style="display: inline"
+                  >
+                    <input type="hidden" name="_method" value="delete" />
+                    <input
+                      type="hidden"
+                      name="_csrf_token"
+                      value={Phoenix.Controller.get_csrf_token()}
+                    />
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                      <i class="bi bi-trash"></i> Delete
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        <% end %>
+      </div>
+    <% end %>
+  </:main>
+</.two_column_layout>

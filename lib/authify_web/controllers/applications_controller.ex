@@ -63,7 +63,8 @@ defmodule AuthifyWeb.ApplicationsController do
     render(conn, :new,
       changeset: changeset,
       organization: organization,
-      org_strict_mode: org_strict_mode
+      org_strict_mode: org_strict_mode,
+      custom_scopes: Authify.Accounts.list_custom_scopes(organization.id)
     )
   end
 
@@ -95,7 +96,8 @@ defmodule AuthifyWeb.ApplicationsController do
         render(conn, :new,
           changeset: changeset,
           organization: organization,
-          org_strict_mode: org_strict_mode
+          org_strict_mode: org_strict_mode,
+          custom_scopes: Authify.Accounts.list_custom_scopes(organization.id)
         )
     end
   end
@@ -111,7 +113,8 @@ defmodule AuthifyWeb.ApplicationsController do
       application: application,
       changeset: changeset,
       organization: organization,
-      org_strict_mode: org_strict_mode
+      org_strict_mode: org_strict_mode,
+      custom_scopes: Authify.Accounts.list_custom_scopes(organization.id)
     )
   end
 
@@ -142,7 +145,8 @@ defmodule AuthifyWeb.ApplicationsController do
           application: application,
           changeset: changeset,
           organization: organization,
-          org_strict_mode: org_strict_mode
+          org_strict_mode: org_strict_mode,
+          custom_scopes: Authify.Accounts.list_custom_scopes(organization.id)
         )
     end
   end
