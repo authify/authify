@@ -12,6 +12,7 @@ defmodule Authify.Accounts.User do
     Group,
     GroupMembership,
     Organization,
+    UserCustomAttribute,
     UserEmail
   }
 
@@ -20,6 +21,7 @@ defmodule Authify.Accounts.User do
              :organization,
              :group_memberships,
              :groups,
+             :user_custom_attributes,
              :emails,
              :hashed_password,
              :session_version,
@@ -92,6 +94,7 @@ defmodule Authify.Accounts.User do
 
     has_many :emails, UserEmail, on_delete: :delete_all
     has_many :group_memberships, GroupMembership, on_delete: :delete_all
+    has_many :user_custom_attributes, UserCustomAttribute, on_delete: :delete_all
     many_to_many :groups, Group, join_through: GroupMembership
 
     timestamps(type: :utc_datetime)

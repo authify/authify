@@ -86,6 +86,14 @@
                   Manage Configuration
                 <% end %>
               </a>
+              <%= unless @organization.slug == "authify-global" do %>
+                <a
+                  href={~p"/#{@current_organization.slug}/settings/custom-attributes"}
+                  class="btn btn-outline-primary"
+                >
+                  <i class="bi bi-sliders"></i> Manage Custom Attributes
+                </a>
+              <% end %>
             </div>
           </div>
         </div>

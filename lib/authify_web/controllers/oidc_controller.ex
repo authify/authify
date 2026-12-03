@@ -27,25 +27,7 @@ defmodule AuthifyWeb.OIDCController do
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["RS256"],
       scopes_supported: ["openid", "profile", "email", "phone"],
-      claims_supported: [
-        "sub",
-        "name",
-        "given_name",
-        "family_name",
-        "preferred_username",
-        "picture",
-        "locale",
-        "zoneinfo",
-        "website",
-        "team",
-        "title",
-        "email",
-        "email_verified",
-        "phone_number",
-        "phone_number_verified",
-        "updated_at",
-        "nonce"
-      ],
+      claims_supported: claims_supported(organization),
       grant_types_supported: ["authorization_code"],
       response_modes_supported: ["query"],
       token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"],
@@ -53,6 +35,43 @@ defmodule AuthifyWeb.OIDCController do
     }
 
     json(conn, config)
+  end
+
+  # Standard claims plus any org-defined custom attributes that emit claims.
+  # Custom attribute names are advertised so clients know which claims are
+  # available for the organization.
+  defp claims_supported(organization) do
+    base_claims = [
+      "sub",
+      "name",
+      "given_name",
+      "family_name",
+      "preferred_username",
+      "picture",
+      "locale",
+      "zoneinfo",
+      "website",
+      "team",
+      "title",
+      "email",
+      "email_verified",
+      "phone_number",
+      "phone_number_verified",
+      "updated_at",
+      "nonce"
+    ]
+
+    custom_claims =
+      case organization do
+        nil ->
+          []
+
+        %{id: id} ->
+          Authify.Accounts.list_claim_attributes(id)
+          |> Enum.map(& &1.name)
+      end
+
+    base_claims ++ custom_claims
   end
 
   @doc """

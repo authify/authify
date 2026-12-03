@@ -200,6 +200,106 @@
             </dl>
           </div>
         </div>
+        <!-- Custom Attributes -->
+        <%= if @custom_attributes != [] do %>
+          <div class="card mt-3">
+            <div class="card-header">
+              <h5 class="card-title mb-0">
+                <i class="bi bi-sliders"></i> Custom Attributes
+              </h5>
+            </div>
+            <div class="card-body">
+              <form
+                method="post"
+                action={
+                  ~p"/#{@current_organization.slug}/users/#{@target_user.id}/custom-attributes"
+                }
+                id="custom-attributes-form"
+              >
+                <input type="hidden" name="_method" value="patch" />
+                <input
+                  type="hidden"
+                  name="_csrf_token"
+                  value={Phoenix.Controller.get_csrf_token()}
+                />
+                <%= for definition <- @custom_attributes do %>
+                  <div class="mb-3">
+                    <label
+                      for={"custom_attribute_#{definition.name}"}
+                      class="form-label"
+                    >
+                      <code>{definition.name}</code>
+                      <%= if definition.required do %>
+                        <span class="text-danger" title="Required">*</span>
+                      <% end %>
+                      <small class="text-muted ms-2">
+                        ({Authify.Accounts.CustomAttribute.type_label(definition.type)})
+                      </small>
+                    </label>
+                    <%= case definition.type do %>
+                      <% "boolean" -> %>
+                        <select
+                          class="form-select"
+                          id={"custom_attribute_#{definition.name}"}
+                          name={"custom_attribute[#{definition.name}]"}
+                        >
+                          <option value="">Not set</option>
+                          <option
+                            value="true"
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "true"
+                            }
+                          >
+                            Yes
+                          </option>
+                          <option
+                            value="false"
+                            selected={
+                              Map.get(@custom_attribute_values, definition.name) == "false"
+                            }
+                          >
+                            No
+                          </option>
+                        </select>
+                      <% "date" -> %>
+                        <input
+                          type="date"
+                          class="form-control"
+                          id={"custom_attribute_#{definition.name}"}
+                          name={"custom_attribute[#{definition.name}]"}
+                          value={Map.get(@custom_attribute_values, definition.name)}
+                        />
+                      <% "integer" -> %>
+                        <input
+                          type="number"
+                          class="form-control"
+                          id={"custom_attribute_#{definition.name}"}
+                          name={"custom_attribute[#{definition.name}]"}
+                          value={Map.get(@custom_attribute_values, definition.name)}
+                        />
+                      <% _ -> %>
+                        <input
+                          type="text"
+                          class="form-control"
+                          id={"custom_attribute_#{definition.name}"}
+                          name={"custom_attribute[#{definition.name}]"}
+                          value={Map.get(@custom_attribute_values, definition.name)}
+                        />
+                    <% end %>
+                    <%= if Map.get(@custom_attribute_errors, definition.name) do %>
+                      <div class="invalid-feedback d-block">
+                        {Map.get(@custom_attribute_errors, definition.name)}
+                      </div>
+                    <% end %>
+                  </div>
+                <% end %>
+                <button type="submit" class="btn btn-primary btn-sm">
+                  <i class="bi bi-check-circle"></i> Save Custom Attributes
+                </button>
+              </form>
+            </div>
+          </div>
+        <% end %>
         <!-- MFA Status -->
         <div class="card mt-3">
           <% totp_on = Authify.Accounts.User.totp_enabled?(@target_user)

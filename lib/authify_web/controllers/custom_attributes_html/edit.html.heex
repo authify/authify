@@ -1,0 +1,186 @@
+<.two_column_layout flash={@flash}>
+  <:sidebar>
+    <.organization_sidebar
+      user={@user}
+      organization={@organization}
+      current_page="organization_settings"
+    />
+  </:sidebar>
+  <:main>
+    <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+      <h1 class="h2">Edit Custom Attribute</h1>
+      <div class="btn-toolbar mb-2 mb-md-0">
+        <div class="btn-group me-2">
+          <a
+            href={~p"/#{@current_organization.slug}/settings/custom-attributes"}
+            class="btn btn-outline-secondary btn-sm"
+          >
+            <i class="bi bi-arrow-left"></i> Back to Custom Attributes
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col-lg-8">
+        <div class="card">
+          <div class="card-body">
+            <.form
+              for={@changeset}
+              action={
+                ~p"/#{@current_organization.slug}/settings/custom-attributes/#{@definition.id}"
+              }
+              method="patch"
+              id="custom-attribute-form"
+            >
+              <%= if @changeset.action do %>
+                <div class="alert alert-danger">
+                  <p>Oops, something went wrong! Please check the errors below.</p>
+                </div>
+              <% end %>
+
+              <div class="mb-3">
+                <label for="custom_attribute_name" class="form-label">Name</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="custom_attribute_name"
+                  name="custom_attribute[name]"
+                  value={Map.get(@params || %{}, "name", "")}
+                  placeholder="employee_id"
+                  required
+                  autofocus
+                />
+                <div class="form-text">
+                  Lowercase letters, numbers, and underscores. Used in SAML templates
+                  (<code phx-no-curly-interpolation>{{name}}</code>) and OIDC claims.
+                </div>
+                <%= for {msg, _} <- (Keyword.get_values(@changeset.errors, :name) || []) do %>
+                  <div class="invalid-feedback d-block">{msg}</div>
+                <% end %>
+              </div>
+
+              <div class="mb-3">
+                <label for="custom_attribute_type" class="form-label">Type</label>
+                <select
+                  class="form-select"
+                  id="custom_attribute_type"
+                  name="custom_attribute[type]"
+                  required
+                >
+                  <%= for type <- Authify.Accounts.CustomAttribute.types() do %>
+                    <option
+                      value={type}
+                      selected={(Map.get(@params || %{}, "type") || "string") == type}
+                    >
+                      {Authify.Accounts.CustomAttribute.type_label(type)} ({type})
+                    </option>
+                  <% end %>
+                </select>
+                <%= for {msg, _} <- (Keyword.get_values(@changeset.errors, :type) || []) do %>
+                  <div class="invalid-feedback d-block">{msg}</div>
+                <% end %>
+              </div>
+
+              <div class="mb-3">
+                <label for="custom_attribute_description" class="form-label">Description</label>
+                <textarea
+                  class="form-control"
+                  id="custom_attribute_description"
+                  name="custom_attribute[description]"
+                  rows="3"
+                  placeholder="Describe what this attribute is for..."
+                >{Map.get(@params || %{}, "description", "")}</textarea>
+                <%= for {msg, _} <- (Keyword.get_values(@changeset.errors, :description) || []) do %>
+                  <div class="invalid-feedback d-block">{msg}</div>
+                <% end %>
+              </div>
+
+              <div class="form-check mb-2">
+                <input
+                  type="checkbox"
+                  class="form-check-input"
+                  id="custom_attribute_required"
+                  name="custom_attribute[required]"
+                  value="true"
+                  checked={Map.get(@params || %{}, "required") in ["true", "on", true]}
+                />
+                <label class="form-check-label" for="custom_attribute_required">
+                  Required
+                </label>
+                <div class="form-text">Every user in the organization must set a value.</div>
+              </div>
+
+              <div class="form-check mb-2">
+                <input
+                  type="checkbox"
+                  class="form-check-input"
+                  id="custom_attribute_self_service"
+                  name="custom_attribute[self_service]"
+                  value="true"
+                  checked={Map.get(@params || %{}, "self_service") in ["true", "on", true]}
+                />
+                <label class="form-check-label" for="custom_attribute_self_service">
+                  Self-service
+                </label>
+                <div class="form-text">Users may edit their own value in the profile page.</div>
+              </div>
+
+              <div class="mb-3">
+                <label for="custom_attribute_claim_scope" class="form-label">
+                  OIDC claim scope
+                </label>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="custom_attribute_claim_scope"
+                  name="custom_attribute[claim_scope]"
+                  value={Map.get(@params || %{}, "claim_scope", "")}
+                  placeholder="profile"
+                />
+                <div class="form-text">
+                  Emit this value as an OIDC claim (userinfo and ID token) when the client holds this scope.
+                  Leave blank to never emit it as a claim. Lowercase letters, numbers, and underscores (2-256 characters).
+                </div>
+                <%= for {msg, _} <- (Keyword.get_values(@changeset.errors, :claim_scope) || []) do %>
+                  <div class="invalid-feedback d-block">{msg}</div>
+                <% end %>
+              </div>
+
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary">
+                  <i class="bi bi-check-circle"></i> Update Custom Attribute
+                </button>
+                <a
+                  href={~p"/#{@current_organization.slug}/settings/custom-attributes"}
+                  class="btn btn-outline-secondary"
+                >
+                  Cancel
+                </a>
+              </div>
+            </.form>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-4">
+        <div class="card">
+          <div class="card-header">
+            <h6 class="card-title mb-0">
+              <i class="bi bi-info-circle"></i> About Custom Attributes
+            </h6>
+          </div>
+          <div class="card-body">
+            <p class="small mb-2">
+              Renaming a custom attribute does not rename stored values — user values are
+              keyed by definition ID, so renaming is safe.
+            </p>
+            <p class="small mb-0">
+              Deleting a custom attribute removes all stored user values for it.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </:main>
+</.two_column_layout>

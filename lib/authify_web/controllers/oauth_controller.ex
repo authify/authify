@@ -853,6 +853,7 @@ defmodule AuthifyWeb.OAuthController do
         "auth_time" => DateTime.to_unix(access_token.inserted_at)
       }
       |> maybe_add_profile_claims(user, scopes)
+      |> maybe_add_custom_claims(user, scopes)
       |> maybe_add_email_claims(user, scopes)
       |> maybe_add_nonce_claim(nonce)
 
@@ -889,6 +890,10 @@ defmodule AuthifyWeb.OAuthController do
   end
 
   defp maybe_put_preferred_username(claims, _user), do: claims
+
+  defp maybe_add_custom_claims(claims, user, scopes) do
+    Map.merge(claims, OAuth.custom_claims(user, scopes))
+  end
 
   defp maybe_add_email_claims(claims, user, scopes) do
     if "email" in scopes do
