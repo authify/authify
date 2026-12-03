@@ -418,6 +418,48 @@ defmodule Authify.CustomAttributesTest do
       refute Map.has_key?(claims, "employee_notes")
     end
 
+    test "emits multiple attributes sharing the same scope when it is requested" do
+      org = organization_fixture()
+      user = user_for_organization_fixture(org)
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_notes",
+                 "type" => "string",
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{
+                 "employee_id" => "E-123",
+                 "employee_notes" => "VIP"
+               })
+
+      claims = OAuth.generate_userinfo_claims(user, ["employee_extended_info"])
+
+      assert claims["employee_id"] == "E-123"
+      assert claims["employee_notes"] == "VIP"
+
+      # Both attributes still emit alongside other requested scopes
+      claims = OAuth.generate_userinfo_claims(user, ["profile", "employee_extended_info"])
+
+      assert claims["employee_id"] == "E-123"
+      assert claims["employee_notes"] == "VIP"
+
+      # Without the shared scope, neither attribute is emitted
+      claims = OAuth.generate_userinfo_claims(user, ["profile"])
+
+      refute Map.has_key?(claims, "employee_id")
+      refute Map.has_key?(claims, "employee_notes")
+    end
+
     test "emits integer values as numbers and booleans as booleans" do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
