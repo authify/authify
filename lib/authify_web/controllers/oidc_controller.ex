@@ -37,9 +37,9 @@ defmodule AuthifyWeb.OIDCController do
     json(conn, config)
   end
 
-  # Standard claims plus any org-defined custom attributes marked for
-  # claim emission. Custom attribute names are advertised so clients know
-  # which claims are available for the organization.
+  # Standard claims plus any org-defined custom attributes that emit claims.
+  # Custom attribute names are advertised so clients know which claims are
+  # available for the organization.
   defp claims_supported(organization) do
     base_claims = [
       "sub",
@@ -67,7 +67,7 @@ defmodule AuthifyWeb.OIDCController do
           []
 
         %{id: id} ->
-          Authify.Accounts.list_exposed_custom_attributes(id)
+          Authify.Accounts.list_claim_attributes(id)
           |> Enum.map(& &1.name)
       end
 

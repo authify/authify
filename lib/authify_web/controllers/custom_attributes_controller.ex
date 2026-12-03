@@ -77,7 +77,7 @@ defmodule AuthifyWeb.CustomAttributesController do
       "description" => definition.description,
       "required" => definition.required,
       "self_service" => definition.self_service,
-      "expose_in_claims" => definition.expose_in_claims
+      "claim_scope" => definition.claim_scope
     }
   end
 

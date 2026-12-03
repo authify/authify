@@ -39,8 +39,8 @@
             Custom attributes let you define extra user profile fields (e.g. employee ID,
             department, location) for this organization. Values are stored per user and
             can be mapped into SAML assertions via the attribute mapping template
-            (<code phx-no-curly-interpolation>{{name}}</code>) and exposed as OIDC claims when the attribute is marked
-            for claim emission.
+            (<code phx-no-curly-interpolation>{{name}}</code>) and exposed as OIDC claims when the client holds the
+            attribute's configured scope.
           </p>
         </div>
       </div>
@@ -84,8 +84,8 @@
                   <%= if definition.self_service do %>
                     <span class="badge bg-info text-dark">Self-service</span>
                   <% end %>
-                  <%= if definition.expose_in_claims do %>
-                    <span class="badge bg-success">OIDC claims</span>
+                  <%= if definition.claim_scope do %>
+                    <span class="badge bg-success">OIDC claim: {definition.claim_scope}</span>
                   <% end %>
                 </div>
                 <div class="d-flex gap-2">

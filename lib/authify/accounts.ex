@@ -1571,11 +1571,26 @@ defmodule Authify.Accounts do
   end
 
   @doc """
-  Lists custom attribute definitions marked for claim emission for an organization.
+  Lists custom attribute definitions that emit OIDC claims for an organization.
+
+  Definitions with no `claim_scope` are never emitted and are excluded.
   """
-  def list_exposed_custom_attributes(organization_id) when is_integer(organization_id) do
+  def list_claim_attributes(organization_id) when is_integer(organization_id) do
     CustomAttribute
-    |> where([c], c.organization_id == ^organization_id and c.expose_in_claims == true)
+    |> where([c], c.organization_id == ^organization_id and not is_nil(c.claim_scope))
+    |> order_by([c], asc: c.name)
+    |> Repo.all()
+  end
+
+  @doc """
+  Lists custom attribute definitions whose `claim_scope` is in the given scopes.
+
+  Claims are only emitted for definitions whose scope is requested by the client.
+  """
+  def list_claim_attributes_for_scopes(organization_id, scopes)
+      when is_integer(organization_id) and is_list(scopes) do
+    CustomAttribute
+    |> where([c], c.organization_id == ^organization_id and c.claim_scope in ^scopes)
     |> order_by([c], asc: c.name)
     |> Repo.all()
   end

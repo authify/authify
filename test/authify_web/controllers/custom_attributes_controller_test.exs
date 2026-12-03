@@ -43,6 +43,24 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       assert html_response(conn, 200) =~ "Employee identifier"
     end
 
+    test "shows the claim scope badge for scope-configured definitions", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
+      {:ok, _} =
+        Accounts.create_custom_attribute(organization.id, %{
+          "name" => "employee_id",
+          "type" => "string",
+          "claim_scope" => "employee_extended_info"
+        })
+
+      conn = log_in_user(conn, admin_user)
+      conn = get(conn, ~p"/#{organization.slug}/settings/custom-attributes")
+
+      assert html_response(conn, 200) =~ "OIDC claim: employee_extended_info"
+    end
+
     test "regular users cannot access the page", %{organization: organization} do
       regular_user = user_fixture(organization: organization, role: "user")
 
@@ -76,7 +94,8 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
           "custom_attribute" => %{
             "name" => "employee_id",
             "type" => "string",
-            "description" => "Employee identifier"
+            "description" => "Employee identifier",
+            "claim_scope" => "employee_extended_info"
           }
         })
 
@@ -85,6 +104,27 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       assert [definition] = Accounts.list_custom_attributes(organization.id)
       assert definition.name == "employee_id"
       assert definition.type == "string"
+      assert definition.claim_scope == "employee_extended_info"
+    end
+
+    test "re-renders the form with an error on an invalid claim scope", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
+      conn = log_in_user(conn, admin_user)
+
+      conn =
+        post(conn, ~p"/#{organization.slug}/settings/custom-attributes", %{
+          "custom_attribute" => %{
+            "name" => "employee_id",
+            "type" => "string",
+            "claim_scope" => "Invalid Scope!"
+          }
+        })
+
+      assert html_response(conn, 200) =~ "New Custom Attribute"
+      assert html_response(conn, 200) =~ "lowercase letters, numbers, or underscores"
     end
 
     test "re-renders the form with errors on invalid input", %{
@@ -135,7 +175,8 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
             "name" => "employee_id",
             "type" => "integer",
             "description" => "Employee identifier (numeric)",
-            "required" => "true"
+            "required" => "true",
+            "claim_scope" => "profile"
           }
         })
 
@@ -145,6 +186,7 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       assert updated.type == "integer"
       assert updated.description == "Employee identifier (numeric)"
       assert updated.required == true
+      assert updated.claim_scope == "profile"
     end
   end
 

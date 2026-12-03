@@ -10,8 +10,9 @@ defmodule Authify.Accounts.CustomAttribute do
     * `type` - `"string"`, `"integer"`, `"boolean"`, or `"date"`
     * `required` - whether every user in the organization must set a value
     * `self_service` - whether users may edit their own value in the profile page
-    * `expose_in_claims` - whether the value is emitted as an OIDC claim
-      (userinfo and ID token) when the client holds the `profile` scope
+    * `claim_scope` - the OIDC scope that gates emission of this attribute
+      as a claim (userinfo and ID token). Nullable: when unset, the value is
+      never emitted as a claim
 
   Values are stored per user in `Authify.Accounts.UserCustomAttribute`.
   """
@@ -31,7 +32,7 @@ defmodule Authify.Accounts.CustomAttribute do
           description: String.t() | nil,
           required: boolean(),
           self_service: boolean(),
-          expose_in_claims: boolean(),
+          claim_scope: String.t() | nil,
           inserted_at: DateTime.t(),
           updated_at: DateTime.t()
         }
@@ -42,7 +43,7 @@ defmodule Authify.Accounts.CustomAttribute do
     field :description, :string
     field :required, :boolean, default: false
     field :self_service, :boolean, default: false
-    field :expose_in_claims, :boolean, default: false
+    field :claim_scope, :string
 
     belongs_to :organization, Organization
     has_many :user_custom_attributes, UserCustomAttribute
@@ -61,12 +62,13 @@ defmodule Authify.Accounts.CustomAttribute do
   def type_label(_), do: "Text"
 
   @required_fields [:name, :type]
-  @optional_fields [:description, :required, :self_service, :expose_in_claims, :organization_id]
+  @optional_fields [:description, :required, :self_service, :claim_scope, :organization_id]
 
   @doc false
   def changeset(custom_attribute, attrs) do
     custom_attribute
     |> cast(attrs, @required_fields ++ @optional_fields)
+    |> normalize_claim_scope()
     |> validate_required([:name, :type, :organization_id])
     |> validate_length(:name, min: 2, max: 64)
     |> validate_format(:name, ~r/^[a-z][a-z0-9_]*$/,
@@ -75,10 +77,22 @@ defmodule Authify.Accounts.CustomAttribute do
     )
     |> validate_inclusion(:type, @types)
     |> validate_length(:description, max: 500)
+    |> validate_format(:claim_scope, ~r/^[a-z0-9_]{2,256}$/,
+      message: "must be 2-256 lowercase letters, numbers, or underscores"
+    )
     |> unique_constraint([:organization_id, :name],
       message: "a custom attribute with this name already exists in this organization",
       error_key: :name
     )
+  end
+
+  # Blank claim scope input means "not emitted" — normalize to nil.
+  defp normalize_claim_scope(changeset) do
+    case get_change(changeset, :claim_scope) do
+      nil -> changeset
+      "" -> put_change(changeset, :claim_scope, nil)
+      scope -> put_change(changeset, :claim_scope, String.trim(scope))
+    end
   end
 
   @doc """

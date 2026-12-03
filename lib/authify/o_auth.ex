@@ -536,9 +536,8 @@ defmodule Authify.OAuth do
   @doc """
   Generates OIDC userinfo claims for a user based on requested scopes.
 
-  Exposed custom attributes (org-defined definitions marked for claim
-  emission) are merged into the claims when the client holds the `profile`
-  scope.
+  Custom attributes (org-defined definitions with a `claim_scope`) are merged
+  into the claims when the client holds the attribute's configured scope.
   """
   def generate_userinfo_claims(%User{} = user, scopes) do
     base_claims = %{"sub" => to_string(user.id)}
@@ -549,35 +548,31 @@ defmodule Authify.OAuth do
   end
 
   @doc """
-  Returns a map of exposed custom attribute claims for a user.
+  Returns a map of custom attribute claims for a user.
 
-  Claims are only returned when the client holds the `profile` scope. Custom
-  attribute values are org-configured claims and are only emitted for
-  definitions marked `expose_in_claims`.
+  Claims are only returned for definitions whose `claim_scope` is in the
+  requested scopes. Custom attribute values are org-configured claims and are
+  only emitted when the client holds the configured scope.
   """
   def custom_claims(%User{organization_id: organization_id} = user, scopes)
-      when is_integer(organization_id) do
-    if "profile" in scopes do
-      Authify.Accounts.list_exposed_custom_attributes(organization_id)
-      |> Enum.reduce(%{}, fn definition, acc ->
-        value = Authify.Accounts.user_custom_attribute_value(user, definition.name)
+      when is_integer(organization_id) and is_list(scopes) do
+    Authify.Accounts.list_claim_attributes_for_scopes(organization_id, scopes)
+    |> Enum.reduce(%{}, fn definition, acc ->
+      value = Authify.Accounts.user_custom_attribute_value(user, definition.name)
 
-        case value do
-          nil -> acc
-          "" -> acc
-          v -> Map.put(acc, definition.name, format_claim_value(definition, v))
-        end
-      end)
-    else
-      %{}
-    end
+      case value do
+        nil -> acc
+        "" -> acc
+        v -> Map.put(acc, definition.name, format_claim_value(definition, v))
+      end
+    end)
   end
 
   def custom_claims(_user, _scopes), do: %{}
 
-  # Merges exposed custom attributes into the claims when the client holds
-  # the profile scope. Custom attribute values are org-configured claims and
-  # are not emitted otherwise.
+  # Merges custom attribute claims into the claims when the client holds
+  # the attribute's configured scope. Custom attribute values are
+  # org-configured claims and are not emitted otherwise.
   defp maybe_add_custom_claims(claims, %User{} = user, scopes) do
     Map.merge(claims, custom_claims(user, scopes))
   end

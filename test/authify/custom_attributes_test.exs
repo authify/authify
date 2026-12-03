@@ -24,7 +24,7 @@ defmodule Authify.CustomAttributesTest do
       assert attribute.type == "string"
       assert attribute.required == false
       assert attribute.self_service == false
-      assert attribute.expose_in_claims == false
+      assert attribute.claim_scope == nil
     end
 
     test "rejects invalid names" do
@@ -51,6 +51,47 @@ defmodule Authify.CustomAttributesTest do
                })
 
       assert errors_on(changeset)[:type] != nil
+    end
+
+    test "rejects invalid claim scope formats" do
+      org = organization_fixture()
+
+      for invalid_scope <- ["Employee Extended Info", "has:colon", "-leading-dash", "x"] do
+        assert {:error, changeset} =
+                 Accounts.create_custom_attribute(org.id, %{
+                   "name" => "employee_id",
+                   "type" => "string",
+                   "claim_scope" => invalid_scope
+                 })
+
+        assert errors_on(changeset)[:claim_scope] != nil
+      end
+    end
+
+    test "normalizes a blank claim scope to nil" do
+      org = organization_fixture()
+
+      assert {:ok, attribute} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "claim_scope" => ""
+               })
+
+      assert attribute.claim_scope == nil
+    end
+
+    test "stores a valid claim scope" do
+      org = organization_fixture()
+
+      assert {:ok, attribute} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      assert attribute.claim_scope == "employee_extended_info"
     end
 
     test "enforces uniqueness per organization" do
@@ -271,7 +312,7 @@ defmodule Authify.CustomAttributesTest do
   end
 
   describe "OIDC emission" do
-    test "emits exposed custom attributes in userinfo claims with profile scope" do
+    test "emits custom attributes in userinfo claims when the configured scope is requested" do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
@@ -279,7 +320,7 @@ defmodule Authify.CustomAttributesTest do
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
-                 "expose_in_claims" => true
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
@@ -289,7 +330,7 @@ defmodule Authify.CustomAttributesTest do
       assert claims["employee_id"] == "E-123"
     end
 
-    test "does not emit custom attributes without profile scope" do
+    test "emits custom attributes under a custom scope" do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
@@ -297,7 +338,25 @@ defmodule Authify.CustomAttributesTest do
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
-                 "expose_in_claims" => true
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
+
+      claims = OAuth.generate_userinfo_claims(user, ["employee_extended_info"])
+
+      assert claims["employee_id"] == "E-123"
+    end
+
+    test "does not emit custom attributes without the configured scope" do
+      org = organization_fixture()
+      user = user_for_organization_fixture(org)
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
@@ -307,15 +366,14 @@ defmodule Authify.CustomAttributesTest do
       refute Map.has_key?(claims, "employee_id")
     end
 
-    test "does not emit attributes marked as not exposed" do
+    test "does not emit attributes without a claim scope" do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
 
       assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
-                 "type" => "string",
-                 "expose_in_claims" => false
+                 "type" => "string"
                })
 
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
@@ -323,6 +381,41 @@ defmodule Authify.CustomAttributesTest do
       claims = OAuth.generate_userinfo_claims(user, ["profile"])
 
       refute Map.has_key?(claims, "employee_id")
+    end
+
+    test "emits multiple scope-configured attributes for their scopes" do
+      org = organization_fixture()
+      user = user_for_organization_fixture(org)
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "claim_scope" => "profile"
+               })
+
+      assert {:ok, _} =
+               Accounts.create_custom_attribute(org.id, %{
+                 "name" => "employee_notes",
+                 "type" => "string",
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      assert {:ok, _} =
+               Accounts.update_user_custom_attributes(user, %{
+                 "employee_id" => "E-123",
+                 "employee_notes" => "VIP"
+               })
+
+      claims = OAuth.generate_userinfo_claims(user, ["profile", "employee_extended_info"])
+
+      assert claims["employee_id"] == "E-123"
+      assert claims["employee_notes"] == "VIP"
+
+      claims = OAuth.generate_userinfo_claims(user, ["profile"])
+
+      assert claims["employee_id"] == "E-123"
+      refute Map.has_key?(claims, "employee_notes")
     end
 
     test "emits integer values as numbers and booleans as booleans" do
@@ -333,14 +426,14 @@ defmodule Authify.CustomAttributesTest do
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "department_count",
                  "type" => "integer",
-                 "expose_in_claims" => true
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "is_manager",
                  "type" => "boolean",
-                 "expose_in_claims" => true
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} =
@@ -363,7 +456,7 @@ defmodule Authify.CustomAttributesTest do
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
-                 "expose_in_claims" => true
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} = Accounts.update_user_custom_attributes(user, %{"employee_id" => "E-123"})
@@ -381,19 +474,18 @@ defmodule Authify.CustomAttributesTest do
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
-                 "expose_in_claims" => true
+                 "claim_scope" => "profile"
                })
 
       assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "internal_note",
-                 "type" => "string",
-                 "expose_in_claims" => false
+                 "type" => "string"
                })
 
       # The claims_supported function is private; test through the discovery
       # controller path instead. Here we verify the underlying data source.
-      exposed = Accounts.list_exposed_custom_attributes(org.id)
+      exposed = Accounts.list_claim_attributes(org.id)
 
       assert Enum.map(exposed, & &1.name) == ["employee_id"]
     end
