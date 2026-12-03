@@ -49,6 +49,9 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       organization: organization
     } do
       {:ok, _} =
+        Accounts.create_custom_scope(organization.id, %{"name" => "employee_extended_info"})
+
+      {:ok, _} =
         Accounts.create_custom_attribute(organization.id, %{
           "name" => "employee_id",
           "type" => "string",
@@ -87,6 +90,9 @@ defmodule AuthifyWeb.CustomAttributesControllerTest do
       admin_user: admin_user,
       organization: organization
     } do
+      {:ok, _} =
+        Accounts.create_custom_scope(organization.id, %{"name" => "employee_extended_info"})
+
       conn = log_in_user(conn, admin_user)
 
       conn =

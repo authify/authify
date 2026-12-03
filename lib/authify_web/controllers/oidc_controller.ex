@@ -26,7 +26,7 @@ defmodule AuthifyWeb.OIDCController do
       response_types_supported: ["code"],
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["RS256"],
-      scopes_supported: ["openid", "profile", "email", "phone"],
+      scopes_supported: scopes_supported(organization),
       claims_supported: claims_supported(organization),
       grant_types_supported: ["authorization_code"],
       response_modes_supported: ["query"],
@@ -35,6 +35,21 @@ defmodule AuthifyWeb.OIDCController do
     }
 
     json(conn, config)
+  end
+
+  # Built-in OAuth scopes plus any org-defined custom scopes. Custom scopes
+  # are requestable end to end (application registration, request validation,
+  # consent screen) so clients can request them and receive the gated claims.
+  defp scopes_supported(organization) do
+    base_scopes = ["openid", "profile", "email", "phone"]
+
+    custom_scopes =
+      case organization do
+        nil -> []
+        %{id: id} -> Authify.Accounts.list_custom_scope_names(id)
+      end
+
+    base_scopes ++ custom_scopes
   end
 
   # Standard claims plus any org-defined custom attributes that emit claims.

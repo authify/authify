@@ -6,6 +6,25 @@ defmodule Authify.Scopes do
   - Personal Access Tokens
   - OAuth Applications (Management API apps)
   - Authorization codes and access tokens
+
+  ## Org-defined custom scopes
+
+  Beyond the built-in scopes listed here, an organization can define custom
+  scopes (see `Authify.Accounts.CustomScope`). Custom scopes are:
+
+  - Org-scoped: each organization defines its own set, visible to all of its
+    OAuth applications
+  - Requestable end to end by OAuth clients: application registration, request
+    validation, the consent screen, and OIDC discovery all accept them
+  - OAuth-only: they do not apply to Personal Access Tokens or Management API
+    applications, which keep the built-in scope sets
+  - Claim-gating: custom attributes emit OIDC claims when the client holds the
+    attribute's configured `claim_scope`, so a custom scope is what lets a
+    custom attribute surface
+
+  The custom-attribute emission path already supports arbitrary scope names;
+  the gates that matter are application registration and request validation,
+  which both validate against the organization's registered scopes.
   """
 
   @oauth_scopes [

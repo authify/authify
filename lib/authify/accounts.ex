@@ -7,6 +7,7 @@ defmodule Authify.Accounts do
 
   alias Authify.Accounts.{
     CustomAttribute,
+    CustomScope,
     Organization,
     User,
     UserCustomAttribute,
@@ -1831,4 +1832,100 @@ defmodule Authify.Accounts do
   end
 
   def list_users_by_custom_attribute(_organization_id, _attribute_name, _search_term), do: []
+
+  ## Custom scopes
+
+  @doc """
+  Lists all custom scope definitions for an organization, ordered by name.
+  """
+  def list_custom_scopes(organization_id) when is_integer(organization_id) do
+    CustomScope
+    |> where([s], s.organization_id == ^organization_id)
+    |> order_by([s], asc: s.name)
+    |> Repo.all()
+  end
+
+  @doc """
+  Returns the names of all custom scopes for an organization.
+  """
+  def list_custom_scope_names(organization_id) when is_integer(organization_id) do
+    CustomScope
+    |> where([s], s.organization_id == ^organization_id)
+    |> order_by([s], asc: s.name)
+    |> select([s], s.name)
+    |> Repo.all()
+  end
+
+  @doc """
+  Returns a map of custom scope name => description for an organization.
+  """
+  def custom_scope_map(organization_id) when is_integer(organization_id) do
+    CustomScope
+    |> where([s], s.organization_id == ^organization_id)
+    |> Repo.all()
+    |> Map.new(fn scope -> {scope.name, scope.description} end)
+  end
+
+  @doc """
+  Gets a custom scope definition, scoped to an organization.
+  Returns `nil` when the definition does not exist.
+  """
+  def get_custom_scope(id, organization_id) when is_binary(id) do
+    case Integer.parse(id) do
+      {int_id, ""} -> get_custom_scope(int_id, organization_id)
+      _ -> nil
+    end
+  end
+
+  def get_custom_scope(id, organization_id)
+      when is_integer(id) and is_integer(organization_id) do
+    CustomScope
+    |> where([s], s.id == ^id and s.organization_id == ^organization_id)
+    |> Repo.one()
+  end
+
+  @doc """
+  Gets a custom scope definition, raising when missing.
+  """
+  def get_custom_scope!(id, organization_id) when is_binary(id) do
+    case Integer.parse(id) do
+      {int_id, ""} -> get_custom_scope!(int_id, organization_id)
+      _ -> raise Ecto.NoResultsError, queryable: CustomScope
+    end
+  end
+
+  def get_custom_scope!(id, organization_id)
+      when is_integer(id) and is_integer(organization_id) do
+    case get_custom_scope(id, organization_id) do
+      nil -> raise Ecto.NoResultsError, queryable: CustomScope
+      custom_scope -> custom_scope
+    end
+  end
+
+  @doc """
+  Creates a custom scope definition for an organization.
+  """
+  def create_custom_scope(organization_id, attrs)
+      when is_integer(organization_id) and is_map(attrs) do
+    %CustomScope{}
+    |> CustomScope.changeset(Map.put(attrs, "organization_id", organization_id))
+    |> Repo.insert()
+  end
+
+  @doc """
+  Updates a custom scope definition.
+  """
+  def update_custom_scope(%CustomScope{} = custom_scope, attrs)
+      when is_map(attrs) do
+    custom_scope
+    |> CustomScope.changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc """
+  Deletes a custom scope definition.
+  """
+  def delete_custom_scope(%CustomScope{} = custom_scope) do
+    Repo.delete(custom_scope)
+  end
 end

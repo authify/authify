@@ -84,6 +84,9 @@ defmodule Authify.CustomAttributesTest do
     test "stores a valid claim scope" do
       org = organization_fixture()
 
+      assert {:ok, _} =
+               Accounts.create_custom_scope(org.id, %{"name" => "employee_extended_info"})
+
       assert {:ok, attribute} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
@@ -335,6 +338,9 @@ defmodule Authify.CustomAttributesTest do
       user = user_for_organization_fixture(org)
 
       assert {:ok, _} =
+               Accounts.create_custom_scope(org.id, %{"name" => "employee_extended_info"})
+
+      assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
@@ -388,6 +394,9 @@ defmodule Authify.CustomAttributesTest do
       user = user_for_organization_fixture(org)
 
       assert {:ok, _} =
+               Accounts.create_custom_scope(org.id, %{"name" => "employee_extended_info"})
+
+      assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{
                  "name" => "employee_id",
                  "type" => "string",
@@ -421,6 +430,9 @@ defmodule Authify.CustomAttributesTest do
     test "emits multiple attributes sharing the same scope when it is requested" do
       org = organization_fixture()
       user = user_for_organization_fixture(org)
+
+      assert {:ok, _} =
+               Accounts.create_custom_scope(org.id, %{"name" => "employee_extended_info"})
 
       assert {:ok, _} =
                Accounts.create_custom_attribute(org.id, %{

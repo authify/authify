@@ -102,6 +102,7 @@ https://app.example.com/oauth/callback"
       type="text"
       name="application[scopes]"
       id="application_scopes"
+      list="available-scopes"
       class="form-control"
       placeholder="openid profile email"
       value={
@@ -143,6 +144,14 @@ https://app.example.com/oauth/callback"
         end
       }
     />
+    <datalist id="available-scopes">
+      <%= for scope <- Authify.Scopes.oauth_scopes() do %>
+        <option value={scope}></option>
+      <% end %>
+      <%= for scope <- @custom_scopes do %>
+        <option value={scope.name}>{scope.description}</option>
+      <% end %>
+    </datalist>
     <div class="form-text">
       Space-separated list of OAuth scopes that users can grant to this application.
       <a href="#" data-bs-toggle="modal" data-bs-target="#scopesHelpModal">
@@ -393,6 +402,32 @@ https://app.example.com/oauth/callback"
             </tr>
           </tbody>
         </table>
+
+        <%= if @custom_scopes != [] do %>
+          <h6 class="mt-3">
+            <i class="bi bi-star text-primary"></i> Organization Custom Scopes
+          </h6>
+          <p class="small text-muted mb-2">
+            Org-defined scopes. Requesting one emits the custom claims it gates
+            (see Custom Attributes).
+          </p>
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th style="width: 30%;">Scope</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <%= for scope <- @custom_scopes do %>
+                <tr>
+                  <td><code>{scope.name}</code></td>
+                  <td>{scope.description || "—"}</td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        <% end %>
 
         <div class="alert alert-info mt-3">
           <i class="bi bi-info-circle"></i>

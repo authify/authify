@@ -254,6 +254,14 @@ defmodule AuthifyWeb.Router do
     patch "/settings/custom-attributes/:id", CustomAttributesController, :update
     delete "/settings/custom-attributes/:id", CustomAttributesController, :delete
 
+    # Custom scopes (org-defined OAuth scope definitions)
+    get "/settings/custom-scopes", CustomScopesController, :index
+    get "/settings/custom-scopes/new", CustomScopesController, :new
+    post "/settings/custom-scopes", CustomScopesController, :create
+    get "/settings/custom-scopes/:id/edit", CustomScopesController, :edit
+    patch "/settings/custom-scopes/:id", CustomScopesController, :update
+    delete "/settings/custom-scopes/:id", CustomScopesController, :delete
+
     # Configuration management (uses Global schema for authify-global, Organization schema for others)
     get "/settings/configuration", ConfigurationController, :show
     patch "/settings/configuration", ConfigurationController, :update

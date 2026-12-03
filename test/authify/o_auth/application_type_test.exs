@@ -127,6 +127,74 @@ defmodule Authify.OAuth.ApplicationTypeTest do
       assert {:error, changeset} = OAuth.create_application(attrs)
       assert "is invalid" in errors_on(changeset).application_type
     end
+
+    test "oauth2_app accepts org-defined custom scopes", %{organization: organization} do
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info"
+               })
+
+      attrs = %{
+        name: "Test OAuth App",
+        redirect_uris: "https://example.com/callback",
+        scopes: "openid employee_extended_info",
+        application_type: "oauth2_app",
+        organization_id: organization.id
+      }
+
+      assert {:ok, application} = OAuth.create_application(attrs)
+      assert Application.scopes_list(application) == ["openid", "employee_extended_info"]
+    end
+
+    test "oauth2_app rejects unknown custom scopes", %{organization: organization} do
+      attrs = %{
+        name: "Test OAuth App",
+        redirect_uris: "https://example.com/callback",
+        scopes: "openid unknown_custom_scope",
+        application_type: "oauth2_app",
+        organization_id: organization.id
+      }
+
+      assert {:error, changeset} = OAuth.create_application(attrs)
+      assert "contains invalid scopes: unknown_custom_scope" in errors_on(changeset).scopes
+    end
+
+    test "management_api_app rejects org-defined custom scopes", %{organization: organization} do
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info"
+               })
+
+      attrs = %{
+        name: "Test Management API Client",
+        redirect_uris: "",
+        scopes: "management_app:read employee_extended_info",
+        application_type: "management_api_app",
+        organization_id: organization.id
+      }
+
+      assert {:error, changeset} = OAuth.create_application(attrs)
+      assert "contains invalid scopes: employee_extended_info" in errors_on(changeset).scopes
+    end
+
+    test "oauth2_app update accepts org-defined custom scopes", %{organization: organization} do
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info"
+               })
+
+      application =
+        application_fixture(organization: organization, scopes: "openid profile")
+
+      assert {:ok, updated} =
+               OAuth.update_application(application, %{
+                 "name" => application.name,
+                 "redirect_uris" => application.redirect_uris,
+                 "scopes" => "openid employee_extended_info"
+               })
+
+      assert Application.scopes_list(updated) == ["openid", "employee_extended_info"]
+    end
   end
 
   describe "homepage_url validation" do

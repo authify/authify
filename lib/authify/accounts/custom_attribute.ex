@@ -80,10 +80,42 @@ defmodule Authify.Accounts.CustomAttribute do
     |> validate_format(:claim_scope, ~r/^[a-z0-9_]{2,256}$/,
       message: "must be 2-256 lowercase letters, numbers, or underscores"
     )
+    |> validate_known_claim_scope()
     |> unique_constraint([:organization_id, :name],
       message: "a custom attribute with this name already exists in this organization",
       error_key: :name
     )
+  end
+
+  # The claim scope must name a scope that clients can actually request:
+  # a built-in OAuth scope or an org-defined custom scope. Otherwise the
+  # attribute could never be emitted, which is the broken state described in
+  # issue #314.
+  defp validate_known_claim_scope(changeset) do
+    case get_field(changeset, :claim_scope) do
+      nil ->
+        changeset
+
+      scope ->
+        # Skip the known-scope check when the format itself is invalid so the
+        # user sees a single, actionable error for the field.
+        if Regex.match?(~r/^[a-z0-9_]{2,256}$/, scope) do
+          org_id = get_field(changeset, :organization_id)
+
+          custom_scopes =
+            if org_id, do: Authify.Accounts.list_custom_scope_names(org_id), else: []
+
+          known = Authify.Scopes.oauth_scopes() ++ custom_scopes
+
+          if scope in known do
+            changeset
+          else
+            add_error(changeset, :claim_scope, "is not a known scope for this organization")
+          end
+        else
+          changeset
+        end
+    end
   end
 
   # Blank claim scope input means "not emitted" — normalize to nil.

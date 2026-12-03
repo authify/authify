@@ -48,11 +48,28 @@
                   <%= for scope <- @scopes do %>
                     <li class="mb-2">
                       <i class="bi bi-check-circle text-success me-2"></i>
-                      {scope_description(scope)}
+                      {scope_description(scope, @custom_scopes)}
                     </li>
                   <% end %>
                 </ul>
               </div>
+
+              <%= if @custom_attributes != [] do %>
+                <div class="mb-4">
+                  <h6>This application will be able to access your:</h6>
+                  <ul class="list-unstyled">
+                    <%= for attribute <- @custom_attributes do %>
+                      <li class="mb-2">
+                        <i class="bi bi-check-circle text-success me-2"></i>
+                        <strong>{attribute.name}</strong>
+                        <%= if attribute.description do %>
+                          <span class="text-muted">— {attribute.description}</span>
+                        <% end %>
+                      </li>
+                    <% end %>
+                  </ul>
+                </div>
+              <% end %>
 
               <div class="row">
                 <div class="col-6">

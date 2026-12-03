@@ -140,7 +140,8 @@
                 />
                 <div class="form-text">
                   Emit this value as an OIDC claim (userinfo and ID token) when the client holds this scope.
-                  Leave blank to never emit it as a claim. Lowercase letters, numbers, and underscores (2-256 characters).
+                  Leave blank to never emit it as a claim. Must be a built-in OAuth scope (e.g. <code>profile</code>)
+                  or an org-defined custom scope. Lowercase letters, numbers, and underscores (2-256 characters).
                 </div>
                 <%= for {msg, _} <- (Keyword.get_values(@changeset.errors, :claim_scope) || []) do %>
                   <div class="invalid-feedback d-block">{msg}</div>

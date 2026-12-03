@@ -128,6 +128,74 @@ defmodule AuthifyWeb.OAuthControllerTest do
       assert html_response(conn, 400) =~ "invalid_client"
     end
 
+    test "shows custom scopes and gated custom attributes on consent screen", %{
+      conn: conn,
+      user: user,
+      organization: organization
+    } do
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info",
+                 "description" => "Extended employee information"
+               })
+
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_attribute(organization.id, %{
+                 "name" => "employee_id",
+                 "type" => "string",
+                 "description" => "Employee identifier",
+                 "claim_scope" => "employee_extended_info"
+               })
+
+      application =
+        application_fixture(
+          organization: organization,
+          scopes: "openid employee_extended_info"
+        )
+
+      conn = log_in_user(conn, user)
+
+      params = %{
+        "client_id" => application.client_id,
+        "redirect_uri" => "https://example.com/callback",
+        "response_type" => "code",
+        "scope" => "openid employee_extended_info"
+      }
+
+      conn = get(conn, ~p"/#{organization.slug}/oauth/authorize", params)
+      body = html_response(conn, 200)
+
+      assert body =~ "Extended employee information"
+      assert body =~ "employee_id"
+      assert body =~ "Employee identifier"
+    end
+
+    test "rejects a custom scope the application did not register", %{
+      conn: conn,
+      user: user,
+      application: application,
+      organization: organization
+    } do
+      assert {:ok, _} =
+               Authify.Accounts.create_custom_scope(organization.id, %{
+                 "name" => "employee_extended_info"
+               })
+
+      conn = log_in_user(conn, user)
+
+      params = %{
+        "client_id" => application.client_id,
+        "redirect_uri" => "https://example.com/callback",
+        "response_type" => "code",
+        "scope" => "openid employee_extended_info"
+      }
+
+      conn = get(conn, ~p"/#{organization.slug}/oauth/authorize", params)
+
+      # The app only registered openid/profile/email, so the custom scope is invalid.
+      assert redirected_to(conn) =~ "error=invalid_scope"
+    end
+
     test "renders nonce as hidden field in consent screen when provided", %{
       conn: conn,
       user: user,
