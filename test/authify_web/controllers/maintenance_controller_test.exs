@@ -2,7 +2,13 @@ defmodule AuthifyWeb.MaintenanceControllerTest do
   # async: false — uses Oban.Testing with manual mode, which modifies global
   # Oban queue state incompatible with concurrent test execution.
   use AuthifyWeb.ConnCase, async: false
-  use Oban.Testing, repo: Authify.Repo
+  # Oban 2.24 defaults the test config's notifier to Oban.Notifiers.Postgres (via the
+  # Basic engine), which is only compiled when Postgrex is loaded. Pass the app's real
+  # MySQL-safe engine/notifier so assert_enqueued builds a valid config.
+  use Oban.Testing,
+    repo: Authify.Repo,
+    engine: Oban.Engines.Dolphin,
+    notifier: Oban.Notifiers.PG
 
   import Authify.AccountsFixtures
 
