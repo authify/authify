@@ -2,7 +2,13 @@ defmodule Authify.Tasks.WaitTaskTest do
   # async: false — task engine tests share a TaskExecutor GenServer and register
   # telemetry handlers globally; concurrent execution causes race conditions.
   use Authify.DataCase, async: false
-  use Oban.Testing, repo: Authify.Repo
+  # Oban 2.24 defaults the test config's notifier to Oban.Notifiers.Postgres (via the
+  # Basic engine), which is only compiled when Postgrex is loaded. Pass the app's real
+  # MySQL-safe engine/notifier so assert_enqueued builds a valid config.
+  use Oban.Testing,
+    repo: Authify.Repo,
+    engine: Oban.Engines.Dolphin,
+    notifier: Oban.Notifiers.PG
 
   alias Authify.Tasks
   alias Authify.Tasks.WaitTask

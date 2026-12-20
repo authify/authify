@@ -158,7 +158,10 @@ Create tests for both components:
 ```elixir
 defmodule Authify.Tasks.Workers.Scheduled.YourNewTaskTest do
   use Authify.DataCase, async: false
-  use Oban.Testing, repo: Authify.Repo
+  use Oban.Testing,
+    repo: Authify.Repo,
+    engine: Oban.Engines.Dolphin,
+    notifier: Oban.Notifiers.PG
 
   alias Authify.Tasks
   alias Authify.Tasks.Workers.Scheduled.YourNewTask
