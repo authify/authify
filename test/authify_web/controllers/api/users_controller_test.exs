@@ -4,8 +4,11 @@ defmodule AuthifyWeb.API.UsersControllerTest do
   import Authify.AccountsFixtures
 
   alias Authify.Accounts.User
+  alias Authify.TOTPTestHelper
 
   setup %{conn: conn} do
+    TOTPTestHelper.pin_clock()
+
     organization = organization_fixture()
     admin_user = user_fixture(organization: organization, role: "admin")
     regular_user = user_fixture(organization: organization, role: "user")
@@ -625,7 +628,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
     } do
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       conn = get(conn, "/#{organization.slug}/api/users/#{regular_user.id}/mfa")
@@ -657,7 +660,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
     } do
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Create lockout record directly
@@ -729,7 +732,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
     } do
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Create lockout record directly
@@ -813,7 +816,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
     } do
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Create trusted device
