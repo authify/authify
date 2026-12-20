@@ -4,6 +4,11 @@ defmodule AuthifyWeb.SessionControllerTest do
   import Authify.AccountsFixtures
 
   alias Authify.Accounts
+  alias Authify.TOTPTestHelper
+
+  setup do
+    TOTPTestHelper.pin_clock()
+  end
 
   describe "GET /login" do
     test "displays login form", %{conn: conn} do
@@ -267,7 +272,7 @@ defmodule AuthifyWeb.SessionControllerTest do
 
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, _user, _codes} = Authify.MFA.complete_totp_setup(user, code, secret)
 
       login_params = %{
@@ -306,7 +311,7 @@ defmodule AuthifyWeb.SessionControllerTest do
 
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, user, _codes} = Authify.MFA.complete_totp_setup(user, code, secret)
 
       # Create trusted device
@@ -426,7 +431,7 @@ defmodule AuthifyWeb.SessionControllerTest do
       {:ok, user} = Accounts.create_user_with_role(user_attrs, organization.id, "user")
 
       {:ok, secret} = Authify.MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, _user, _codes} = Authify.MFA.complete_totp_setup(user, code, secret)
 
       destination = "/#{organization.slug}/groups/42/members"
@@ -448,7 +453,7 @@ defmodule AuthifyWeb.SessionControllerTest do
       assert get_session(conn, :return_to) == destination
 
       # Completing MFA resumes the original destination rather than the dashboard
-      verify_code = NimbleTOTP.verification_code(secret)
+      verify_code = TOTPTestHelper.verification_code(secret)
 
       conn =
         post(conn, ~p"/mfa/verify", %{
@@ -619,7 +624,7 @@ defmodule AuthifyWeb.SessionControllerTest do
 
       # Enable TOTP for user
       {:ok, secret} = Authify.MFA.setup_totp(user)
-      valid_code = NimbleTOTP.verification_code(secret)
+      valid_code = TOTPTestHelper.verification_code(secret)
       {:ok, _user, _codes} = Authify.MFA.complete_totp_setup(user, valid_code, secret)
 
       # Attempt to log in

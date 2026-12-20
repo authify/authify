@@ -6,6 +6,11 @@ defmodule AuthifyWeb.UsersControllerTest do
   alias Authify.Accounts
   alias Authify.Accounts.User
   alias Authify.Guardian
+  alias Authify.TOTPTestHelper
+
+  setup do
+    TOTPTestHelper.pin_clock()
+  end
 
   describe "disable_user" do
     test "admin can disable another user", %{conn: conn} do
@@ -592,7 +597,7 @@ defmodule AuthifyWeb.UsersControllerTest do
 
       # Enable TOTP and create a lockout for the user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Create a lockout
@@ -889,7 +894,7 @@ defmodule AuthifyWeb.UsersControllerTest do
 
       # Enable TOTP for the user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Verify TOTP is enabled before reset
@@ -962,7 +967,7 @@ defmodule AuthifyWeb.UsersControllerTest do
 
       # Enable TOTP for the user
       {:ok, secret} = Authify.MFA.setup_totp(regular_user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, regular_user, _codes} = Authify.MFA.complete_totp_setup(regular_user, code, secret)
 
       # Create global organization and admin

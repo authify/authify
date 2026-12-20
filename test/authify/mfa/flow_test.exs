@@ -8,8 +8,13 @@ defmodule Authify.MFA.FlowTest do
   alias Authify.MFA.Flow
   alias Authify.MFA.WebAuthnCredential
   alias Authify.Repo
+  alias Authify.TOTPTestHelper
 
   import Authify.AccountsFixtures
+
+  setup do
+    TOTPTestHelper.pin_clock()
+  end
 
   @png_magic <<0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A>>
 
@@ -200,7 +205,7 @@ defmodule Authify.MFA.FlowTest do
 
   defp enable_totp(user) do
     {:ok, secret} = MFA.setup_totp(user)
-    code = NimbleTOTP.verification_code(secret)
+    code = TOTPTestHelper.verification_code(secret)
     {:ok, user, _backup_codes} = MFA.complete_totp_setup(user, code, secret)
     user
   end

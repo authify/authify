@@ -6,8 +6,13 @@ defmodule Authify.MFATest do
 
   alias Authify.Accounts.User
   alias Authify.MFA
+  alias Authify.TOTPTestHelper
 
   import Authify.AccountsFixtures
+
+  setup do
+    TOTPTestHelper.pin_clock()
+  end
 
   describe "setup_totp/1" do
     test "generates a TOTP secret for user without TOTP" do
@@ -24,7 +29,7 @@ defmodule Authify.MFATest do
       {:ok, secret} = MFA.setup_totp(user)
 
       # Enable TOTP
-      valid_code = NimbleTOTP.verification_code(secret)
+      valid_code = TOTPTestHelper.verification_code(secret)
       {:ok, user_with_totp, _codes} = MFA.complete_totp_setup(user, valid_code, secret)
 
       # Try to setup again
@@ -38,7 +43,7 @@ defmodule Authify.MFATest do
       {:ok, secret} = MFA.setup_totp(user)
 
       # Generate a valid TOTP code
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
 
       assert {:ok, updated_user, backup_codes} = MFA.complete_totp_setup(user, code, secret)
       assert updated_user.totp_enabled_at != nil
@@ -66,7 +71,7 @@ defmodule Authify.MFATest do
     setup do
       user = user_fixture()
       {:ok, secret} = MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, user_with_totp, _codes} = MFA.complete_totp_setup(user, code, secret)
 
       # Store the secret for generating codes in tests
@@ -74,7 +79,7 @@ defmodule Authify.MFATest do
     end
 
     test "accepts valid TOTP code", %{user: user, secret: secret} do
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       assert {:ok, ^user} = MFA.verify_totp(user, code)
     end
 
@@ -92,7 +97,7 @@ defmodule Authify.MFATest do
     setup do
       user = user_fixture()
       {:ok, secret} = MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, user_with_totp, _codes} = MFA.complete_totp_setup(user, code, secret)
 
       %{user: user_with_totp}
@@ -111,7 +116,7 @@ defmodule Authify.MFATest do
     setup do
       user = user_fixture()
       {:ok, secret} = MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, user_with_totp, backup_codes} = MFA.complete_totp_setup(user, code, secret)
 
       %{user: user_with_totp, backup_codes: backup_codes}
@@ -288,7 +293,7 @@ defmodule Authify.MFATest do
     test "totp_enabled?/1 returns true for user with TOTP" do
       user = user_fixture()
       {:ok, secret} = MFA.setup_totp(user)
-      code = NimbleTOTP.verification_code(secret)
+      code = TOTPTestHelper.verification_code(secret)
       {:ok, user_with_totp, _codes} = MFA.complete_totp_setup(user, code, secret)
 
       assert User.totp_enabled?(user_with_totp)
