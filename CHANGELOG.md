@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-20
+
+### Added
+
+- Distributed, eventually consistent rate limiting across clustered nodes: Hammer's local ETS fixed-window counters are synchronized through Phoenix.PubSub, with origin-node filtering to prevent double-counting and broadcast resets for `clear_rate_limit`. Production defaults to the distributed backend; development and tests default to the local ETS backend. Configure with `RATE_LIMIT_BACKEND=distributed|ets` or `config :authify, :rate_limit_backend`. Limits remain approximate: propagation latency can allow brief overruns, new nodes start with empty counters, and network splits can undercount
+
+### Changed
+
+- Upgraded Oban from 2.22.1 to 2.24.3, including MySQL (`Dolphin`) deadlock fixes and task staging/cancellation, pruning, and acknowledgement race fixes. Updated `Oban.Testing` configuration in task tests and the scheduled-worker README to use the application's Dolphin engine and PG notifier instead of Oban 2.24's Postgres notifier default
+- Dependency bumps: `phoenix` 1.8.17 → 1.8.19, `phoenix_live_view` 1.2.15 → 1.2.18, `phoenix_ecto` 4.7.0 → 4.7.1, `ecto` 3.14.3 → 3.15.0, `ecto_sql` 3.14.0 → 3.15.0, `bandit` 1.15.0 → 1.16.0, `swoosh` 1.30.0 → 1.31.1, `gettext` 1.0.2 → 1.1.0, `wax_` 0.7.1 → 0.7.2, `plug` 1.20.4 → 1.20.6, and dev-only `sobelow` 0.19.0 → 0.20.0
+
+### Security
+
+- Phoenix LiveView 1.2.18 includes the 1.2.17 security fixes: CVE-2026-147458, CVE-2026-144882, and CVE-2026-134907
+
+### Fixed
+
+- Pinned the TOTP clock across all TOTP-generating tests via `Authify.TOTPTestHelper`, eliminating intermittent 30-second window-boundary failures
+- Applied Phoenix LiveView 1.2.18 HEEx formatter updates to five templates
+
 ## [0.29.0] - 2026-12-03
 
 ### Added
@@ -999,7 +1019,8 @@ Initial release of Authify - Multi-tenant Identity Provider
 - Req for HTTP client operations
 - Prometheus metrics with telemetry
 - Bandit web server
-[Unreleased]: https://github.com/authify/authify/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/authify/authify/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/authify/authify/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/authify/authify/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/authify/authify/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/authify/authify/compare/v0.28.0...v0.28.1
