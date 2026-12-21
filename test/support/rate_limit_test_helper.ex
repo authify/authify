@@ -84,9 +84,11 @@ defmodule Authify.RateLimitTestHelper do
   or during a test that makes multiple rate-limited requests.
 
   Uses Authify.RateLimit.set/3 function to reset all known bucket counters to 0.
-  Resets every window scale the plug may use: the default 60s window plus any
-  per-scope windows configured via `:rate_limit_scale_ms` (the test environment
-  widens the oauth window to one hour to keep count-based assertions deterministic).
+  With the distributed backend, these resets are broadcast to peer nodes on a
+  best-effort basis. Resets every window scale the plug may use: the default 60s
+  window plus any per-scope windows configured via `:rate_limit_scale_ms` (the
+  test environment widens the oauth window to one hour to keep count-based
+  assertions deterministic).
   """
   def clear_rate_limits do
     # Reset all known bucket types to 0
