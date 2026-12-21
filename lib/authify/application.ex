@@ -13,10 +13,10 @@ defmodule Authify.Application do
         # Cluster formation - use libcluster for Kubernetes, DNSCluster for fallback
         {Cluster.Supervisor,
          [Application.get_env(:libcluster, :topologies, []), [name: Authify.ClusterSupervisor]]},
-        Authify.RateLimit,
+        # Starts Authify.PubSub before the rate limiter and its listener.
+        {Authify.RateLimit.Supervisor, []},
         Authify.Configurations.Cache,
         Authify.AuditLog.KeyCache,
-        {Phoenix.PubSub, name: Authify.PubSub},
         {Oban, Application.fetch_env!(:authify, Oban)}
       ] ++
         Authify.Tasks.ExclusivityLock.child_specs() ++

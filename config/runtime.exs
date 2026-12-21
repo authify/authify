@@ -29,6 +29,9 @@ if is_nil(Application.get_env(:authify, :metrics_enabled)) do
   config :authify, :metrics_enabled, System.get_env("ENABLE_METRICS", "true") == "true"
 end
 
+# RATE_LIMIT_BACKEND is read directly by Authify.RateLimit at runtime.
+# Invalid values are rejected when the rate limiter starts or is used.
+
 # ## Encryption Configuration
 #
 # Password used to encrypt sensitive fields (private keys, tokens, etc.) before storing in the database.
@@ -78,20 +81,6 @@ if config_env() == :prod do
         ]
       ]
   end
-
-  # Enable distributed rate limiting in production using Phoenix.PubSub
-  config :hammer,
-    backend: {
-      Hammer.Backend.ETS,
-      [
-        expiry_ms: 60_000 * 60 * 4,
-        cleanup_interval_ms: 60_000 * 10,
-        pubsub: [
-          pool_size: 4,
-          pool_name: Authify.PubSub
-        ]
-      ]
-    }
 end
 
 if config_env() == :prod do

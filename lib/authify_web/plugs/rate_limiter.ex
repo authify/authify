@@ -18,8 +18,15 @@ defmodule AuthifyWeb.Plugs.RateLimiter do
 
   ## Distributed Behavior
 
-  When running in a cluster with Phoenix.PubSub configured, rate
-  limit counters are eventually consistent across all nodes.
+  The `:distributed` backend keeps Hammer's fixed-window counters in local ETS
+  and uses Phoenix.PubSub to propagate increments and resets between nodes.
+  Counters are approximate and eventually consistent: propagation latency can
+  allow brief overruns, new nodes start empty, and network splits can undercount.
+  Resets are best-effort. Window-boundary delays and cross-process message
+  ordering are also approximate. Select the backend with
+  `config :authify, :rate_limit_backend, :ets | :distributed` or the
+  `RATE_LIMIT_BACKEND` environment variable. Production defaults to
+  `:distributed`; development and test default to local `:ets`.
   """
 
   import Plug.Conn

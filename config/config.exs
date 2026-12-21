@@ -9,7 +9,10 @@ import Config
 
 config :authify,
   ecto_repos: [Authify.Repo],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  # Production uses eventually consistent cluster counters; local development
+  # and tests keep the local-only backend for speed.
+  rate_limit_backend: if(config_env() == :prod, do: :distributed, else: :ets)
 
 # Configures the endpoint
 config :authify, AuthifyWeb.Endpoint,
@@ -74,16 +77,6 @@ config :authify, Oban,
        {"0 2 * * *", Authify.Tasks.Workers.Scheduled.CleanupExpiredInvitations}
      ]}
   ]
-
-# Hammer rate limiting configuration
-config :hammer,
-  backend: {
-    Hammer.Backend.ETS,
-    [
-      expiry_ms: 60_000 * 60 * 4,
-      cleanup_interval_ms: 60_000 * 10
-    ]
-  }
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
