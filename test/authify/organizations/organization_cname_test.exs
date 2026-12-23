@@ -105,13 +105,14 @@ defmodule Authify.Organizations.OrganizationCnameTest do
     test "prevents duplicate domains regardless of case" do
       org1 = organization_fixture()
       org2 = organization_fixture()
+      domain = unique_domain("sso.example.com")
 
       # Create with lowercase
       {:ok, _} =
         %OrganizationCname{}
         |> OrganizationCname.changeset(%{
           organization_id: org1.id,
-          domain: "sso.example.com"
+          domain: domain
         })
         |> Repo.insert()
 
@@ -120,7 +121,7 @@ defmodule Authify.Organizations.OrganizationCnameTest do
         %OrganizationCname{}
         |> OrganizationCname.changeset(%{
           organization_id: org2.id,
-          domain: "SSO.EXAMPLE.COM"
+          domain: String.upcase(domain)
         })
         |> Repo.insert()
 
@@ -145,13 +146,14 @@ defmodule Authify.Organizations.OrganizationCnameTest do
     test "enforces unique constraint on domain" do
       org1 = organization_fixture()
       org2 = organization_fixture()
+      domain = unique_domain("sso.example.com")
 
       # Create first CNAME
       {:ok, _cname1} =
         %OrganizationCname{}
         |> OrganizationCname.changeset(%{
           organization_id: org1.id,
-          domain: "sso.example.com"
+          domain: domain
         })
         |> Repo.insert()
 
@@ -160,7 +162,7 @@ defmodule Authify.Organizations.OrganizationCnameTest do
         %OrganizationCname{}
         |> OrganizationCname.changeset(%{
           organization_id: org2.id,
-          domain: "sso.example.com"
+          domain: domain
         })
         |> Repo.insert()
 

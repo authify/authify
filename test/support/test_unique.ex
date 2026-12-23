@@ -11,9 +11,16 @@ defmodule Authify.TestUnique do
 
   These helpers append a random suffix to the value, preserving the surrounding
   format (for example, email local parts) so assertions and validations keep
-  working. Results are memoized per calling process; each ExUnit test runs in
-  its own process, so repeated calls with the same base value inside a test
-  return the same derived value while different tests get different values.
+  working. Results are memoized in the calling process's dictionary: each
+  ExUnit test runs in its own process, so repeated calls with the same base
+  value inside a test return the same derived value while different tests get
+  different values. Call these helpers in the test process and pass the
+  computed value to spawned processes; a spawned process calling a helper
+  directly receives its own independent suffix.
+
+  Because `unique_email/1` preserves the local part (so username derivation from
+  an email still works), callers creating a user in a shared organization such
+  as `authify-global` should also use `unique_username/1` for the username.
   """
 
   @doc """

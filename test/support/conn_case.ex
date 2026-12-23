@@ -41,6 +41,10 @@ defmodule AuthifyWeb.ConnCase do
   #   — the delete action's cascading DELETE can hold InnoDB locks past
   #   DBConnection's 15s deadline when run concurrently; MySQL does not support
   #   concurrent sandbox transactions.
+  # - Global configuration mutation tests (test/authify_web/controllers/configuration_controller_test.exs
+  #   and test/authify/configurations_test.exs) — they update multiple rows of the
+  #   shared global configuration; different update paths can acquire those row
+  #   locks in different orders.
   setup tags do
     Authify.DataCase.setup_sandbox(tags)
 

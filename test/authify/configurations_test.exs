@@ -1,5 +1,5 @@
 defmodule Authify.ConfigurationsTest do
-  use Authify.DataCase, async: true
+  use Authify.DataCase, async: false
 
   alias Authify.Configurations
   alias Authify.Configurations.Schemas.Global
@@ -43,10 +43,8 @@ defmodule Authify.ConfigurationsTest do
     end
 
     test "get_all_settings/2 returns map of all settings" do
-      # Keep shared global-setting lock ordering consistent with the
-      # configuration controller, which processes settings by key order.
-      Configurations.set_global_setting(:allow_organization_registration, true)
       Configurations.set_global_setting(:site_name, "My Authify Instance")
+      Configurations.set_global_setting(:allow_organization_registration, true)
 
       global_org = Authify.Accounts.get_global_organization()
       settings = Configurations.get_all_settings("Organization", global_org.id)

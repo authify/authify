@@ -1,5 +1,5 @@
 defmodule AuthifyWeb.ConfigurationControllerTest do
-  use AuthifyWeb.ConnCase, async: true
+  use AuthifyWeb.ConnCase, async: false
 
   import Authify.AccountsFixtures
 

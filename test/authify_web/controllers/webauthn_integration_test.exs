@@ -313,7 +313,7 @@ defmodule AuthifyWeb.WebAuthnIntegrationTest do
     test "users cannot access other users' credentials within same organization" do
       org = organization_fixture()
       user1 = user_for_organization_fixture(org)
-      user2 = user_for_organization_fixture(org, %{email: "user2@test.com"})
+      user2 = user_for_organization_fixture(org, %{email: unique_email("user2@test.com")})
 
       user1 = Repo.preload(user1, :organization)
       user2 = Repo.preload(user2, :organization)

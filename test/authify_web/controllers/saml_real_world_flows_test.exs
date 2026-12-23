@@ -17,7 +17,7 @@ defmodule AuthifyWeb.SAMLRealWorldFlowsTest do
   describe "Complete SAML SSO to SLO flow" do
     test "user can SSO to multiple SPs and perform global SLO" do
       # Step 1: Create organization with admin and user
-      org = organization_fixture(%{name: "Enterprise Corp", slug: "enterprise"})
+      org = organization_fixture(%{name: "Enterprise Corp", slug: unique_slug("enterprise")})
       _admin = admin_user_fixture(org)
 
       user =

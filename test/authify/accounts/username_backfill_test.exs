@@ -50,10 +50,11 @@ defmodule Authify.Accounts.UsernameBackfillTest do
   end
 
   test "assigns usernames seeded from the primary email, uniquely per organization" do
-    {:ok, org} = Accounts.create_organization(%{name: "Backfill Org", slug: "backfill-org-1"})
+    {:ok, org} =
+      Accounts.create_organization(%{name: "Backfill Org", slug: unique_slug("backfill-org-1")})
 
-    id_1 = create_backfill_target(org.id, "alice@one.example", "alice-one")
-    id_2 = create_backfill_target(org.id, "alice@two.example", "alice-two")
+    id_1 = create_backfill_target(org.id, unique_email("alice@one.example"), "alice-one")
+    id_2 = create_backfill_target(org.id, unique_email("alice@two.example"), "alice-two")
 
     assert {:ok, 2} = Accounts.backfill_missing_usernames(missing_query([id_1, id_2]))
 
@@ -75,7 +76,8 @@ defmodule Authify.Accounts.UsernameBackfillTest do
   end
 
   test "generates usernames with the default seed when no email is available" do
-    {:ok, org} = Accounts.create_organization(%{name: "Seedless Org", slug: "seedless-org-1"})
+    {:ok, org} =
+      Accounts.create_organization(%{name: "Seedless Org", slug: unique_slug("seedless-org-1")})
 
     user_id = create_backfill_target(org.id, nil, "seedless")
 
@@ -85,11 +87,14 @@ defmodule Authify.Accounts.UsernameBackfillTest do
   end
 
   test "allows the same username across different organizations" do
-    {:ok, org_a} = Accounts.create_organization(%{name: "Org A", slug: "org-a-backfill"})
-    {:ok, org_b} = Accounts.create_organization(%{name: "Org B", slug: "org-b-backfill"})
+    {:ok, org_a} =
+      Accounts.create_organization(%{name: "Org A", slug: unique_slug("org-a-backfill")})
 
-    id_a = create_backfill_target(org_a.id, "carol@alpha.example", "org-a")
-    id_b = create_backfill_target(org_b.id, "carol@beta.example", "org-b")
+    {:ok, org_b} =
+      Accounts.create_organization(%{name: "Org B", slug: unique_slug("org-b-backfill")})
+
+    id_a = create_backfill_target(org_a.id, unique_email("carol@alpha.example"), "org-a")
+    id_b = create_backfill_target(org_b.id, unique_email("carol@beta.example"), "org-b")
 
     assert {:ok, 2} = Accounts.backfill_missing_usernames(missing_query([id_a, id_b]))
 
@@ -100,7 +105,9 @@ defmodule Authify.Accounts.UsernameBackfillTest do
   test "leaves users that already have usernames untouched by default" do
     {:ok, user} =
       Accounts.create_user(%{
-        "emails" => [%{"value" => "kept@example.com", "type" => "work", "primary" => true}],
+        "emails" => [
+          %{"value" => unique_email("kept@example.com"), "type" => "work", "primary" => true}
+        ],
         "first_name" => "Kept",
         "last_name" => "User",
         "username" => "existing-kept-name",

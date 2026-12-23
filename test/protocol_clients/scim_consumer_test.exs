@@ -73,7 +73,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
                SCIMConsumer.create_user(consumer, %{
                  userName: "nobody-#{System.monotonic_time()}",
                  name: %{givenName: "No", familyName: "Body"},
-                 emails: [%{value: "nobody@example.com"}]
+                 emails: [%{value: unique_email("nobody@example.com")}]
                })
     end
   end
@@ -105,7 +105,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: user_name,
           name: %{givenName: "Patch", familyName: "User"},
-          emails: [%{value: "patch@example.com"}]
+          emails: [%{value: unique_email("patch@example.com")}]
         })
 
       assert {:ok, patched} =
@@ -226,7 +226,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: user_name,
           name: %{givenName: "Etag", familyName: "Round"},
-          emails: [%{value: "etag@example.com"}]
+          emails: [%{value: unique_email("etag@example.com")}]
         })
 
       # update_user/3 automatically sends If-Match from cached ETag
@@ -246,7 +246,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: user_name,
           name: %{givenName: "Stale", familyName: "Etag"},
-          emails: [%{value: "stale@example.com"}]
+          emails: [%{value: unique_email("stale@example.com")}]
         })
 
       # Corrupt the cached ETag so the server will reject it
@@ -268,7 +268,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: "fetch-#{System.monotonic_time()}",
           name: %{givenName: "Fetch", familyName: "User"},
-          emails: [%{value: "fetch@example.com"}]
+          emails: [%{value: unique_email("fetch@example.com")}]
         })
 
       assert {:ok, fetched} = SCIMConsumer.fetch_user(consumer, user["id"])
@@ -292,7 +292,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: "del-#{System.monotonic_time()}",
           name: %{givenName: "Del", familyName: "User"},
-          emails: [%{value: "del@example.com"}]
+          emails: [%{value: unique_email("del@example.com")}]
         })
 
       assert :ok = SCIMConsumer.delete_user(consumer, user["id"])
@@ -307,7 +307,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: "del-soft-#{System.monotonic_time()}",
           name: %{givenName: "Soft", familyName: "Delete"},
-          emails: [%{value: "soft@example.com"}]
+          emails: [%{value: unique_email("soft@example.com")}]
         })
 
       assert :ok = SCIMConsumer.delete_user(consumer, user["id"])
@@ -335,7 +335,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
       SCIMConsumer.create_user(consumer, %{
         userName: user_name,
         name: %{givenName: "Filter", familyName: "List"},
-        emails: [%{value: "filter@example.com"}]
+        emails: [%{value: unique_email("filter@example.com")}]
       })
 
       assert {:ok, list_resp} =

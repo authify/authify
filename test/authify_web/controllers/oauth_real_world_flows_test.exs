@@ -21,7 +21,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
       # Step 1: Organization admin signs up their organization
       org_attrs = %{
         "name" => "Acme Corporation",
-        "slug" => "acme-corp",
+        "slug" => unique_slug("acme-corp"),
         "domain" => "acme.example.com"
       }
 
@@ -37,7 +37,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
         Authify.Accounts.create_organization_with_admin(org_attrs, user_attrs)
 
       admin = Authify.Repo.preload(admin, :emails)
-      assert organization.slug == "acme-corp"
+      assert organization.slug == unique_slug("acme-corp")
       assert admin.role == "admin"
       assert User.get_primary_email_value(admin) == unique_email("admin@acme.example.com")
 

@@ -48,7 +48,7 @@ defmodule AuthifyTest.SCIMConsumerIntegrationTest do
              SCIMConsumer.create_user(consumer, %{
                userName: user_name,
                name: %{givenName: "E2E", familyName: "User"},
-               emails: [%{value: "e2e@example.com", primary: true}]
+               emails: [%{value: unique_email("e2e@example.com"), primary: true}]
              })
 
     # Assert SCIM response schema

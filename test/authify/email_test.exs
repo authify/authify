@@ -9,7 +9,7 @@ defmodule Authify.EmailTest do
     {:ok, invitation} =
       attrs
       |> Enum.into(%{
-        "email" => "invitee@example.com",
+        "email" => unique_email("invitee@example.com"),
         "role" => "user",
         "organization_id" => organization.id,
         "invited_by_id" => inviter.id
