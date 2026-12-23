@@ -514,7 +514,7 @@ defmodule Authify.AccountsTest do
         })
 
       assert {:ok, %Invitation{} = invitation} = Invitations.create_invitation(attrs)
-      assert invitation.email == unique_email("invite@example.com")
+      assert invitation.email == attrs["email"]
       assert invitation.role == "user"
       assert invitation.organization_id == org.id
       assert invitation.invited_by_id == admin.id
