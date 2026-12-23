@@ -72,22 +72,32 @@ end
 #
 # Comma-separated list of IP addresses and/or CIDR ranges of reverse proxies
 # (load balancers, ingresses, local reverse proxies) that connect directly to
-# Authify and are allowed to supply X-Forwarded-For. Empty by default so
-# X-Forwarded-For is ignored unless a proxy is explicitly configured in
-# config/*.exs (see config/config.exs) or via this environment variable. When
-# set, this variable overrides the application config list.
+# Authify and are allowed to supply X-Forwarded-For. Defaults to RFC1918
+# private ranges plus loopback (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
+# 127.0.0.0/8, ::1/128) so internal and same-host reverse proxies (such as
+# nginx) work out of the box. For hardened deployments, narrow this to exact
+# proxy IPs/CIDRs or set an empty value to ignore forwarding headers entirely.
+# When set, this variable overrides the application config list.
 #
 # Only list addresses that can reach Authify directly; never trust broad
 # public ranges. Examples:
 #   TRUSTED_PROXIES=127.0.0.1
 #   TRUSTED_PROXIES=127.0.0.0/8,::1
 #   TRUSTED_PROXIES=10.0.0.0/8,fd00::/8
+#   TRUSTED_PROXIES=          # ignore X-Forwarded-For entirely
 # When set, the environment variable overrides any list configured in
 # config/*.exs. When unset, the application config list is validated and used.
 {trusted_proxies, trusted_proxies_source} =
   case System.get_env("TRUSTED_PROXIES") do
-    nil -> {Application.get_env(:authify, :trusted_proxies, []), ":trusted_proxies"}
-    value -> {value, "TRUSTED_PROXIES"}
+    nil ->
+      {Application.get_env(
+         :authify,
+         :trusted_proxies,
+         Authify.ClientIP.default_trusted_proxies()
+       ), ":trusted_proxies"}
+
+    value ->
+      {value, "TRUSTED_PROXIES"}
   end
 
 config :authify,

@@ -46,9 +46,33 @@ defmodule Authify.ClientIPTest do
                "203.0.113.10"
     end
 
-    test "ignores X-Forwarded-For by default when no proxies are configured" do
-      conn = conn_with({127, 0, 0, 1}, "198.51.100.1")
-      assert ClientIP.get_client_ip(conn) == "127.0.0.1"
+    test "trusts RFC1918 and loopback proxies by default" do
+      assert ClientIP.default_trusted_proxies() == [
+               "10.0.0.0/8",
+               "172.16.0.0/12",
+               "192.168.0.0/16",
+               "127.0.0.0/8",
+               "::1/128"
+             ]
+
+      assert Application.get_env(:authify, :trusted_proxies) ==
+               ClientIP.parse_trusted_proxies(ClientIP.default_trusted_proxies())
+
+      for peer <- [
+            {10, 1, 2, 3},
+            {172, 16, 4, 5},
+            {192, 168, 6, 7},
+            {127, 0, 0, 1},
+            {0, 0, 0, 0, 0, 0, 0, 1}
+          ] do
+        assert ClientIP.get_client_ip(conn_with(peer, "198.51.100.7")) ==
+                 "198.51.100.7"
+      end
+    end
+
+    test "ignores X-Forwarded-For from untrusted peers by default" do
+      conn = conn_with({203, 0, 113, 10}, "198.51.100.1")
+      assert ClientIP.get_client_ip(conn) == "203.0.113.10"
     end
 
     test "formats IPv6 peer addresses in canonical form" do

@@ -54,9 +54,10 @@ services:
       # Metrics (optional)
       ENABLE_METRICS: "true"
 
-      # Reverse proxies allowed to set X-Forwarded-For (optional; empty by
-      # default, which ignores X-Forwarded-For). Set to the proxy IP/CIDR if
-      # Authify is placed behind a reverse proxy on this or another host.
+      # Reverse proxies allowed to set X-Forwarded-For (optional). Defaults to
+      # RFC1918 private ranges plus loopback so local reverse proxies such as
+      # nginx work out of the box; narrow to exact proxy IPs/CIDRs or set an
+      # empty value to ignore X-Forwarded-For for hardened deployments.
       # TRUSTED_PROXIES: "172.16.0.0/12"
 
     volumes:

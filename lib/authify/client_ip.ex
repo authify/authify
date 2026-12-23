@@ -24,16 +24,33 @@ defmodule Authify.ClientIP do
 
       TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8,fd00::/8"
 
-  The default is empty: no proxy is trusted, so `X-Forwarded-For` is ignored
-  unless explicitly configured. Only list proxies that connect directly to
-  Authify (for example a local reverse proxy or a Kubernetes ingress
-  controller's pod CIDR). Never list broad public ranges.
+  The default trusts RFC1918 private ranges plus loopback (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`) so typical
+  internal reverse proxies, Kubernetes ingresses, and same-host proxies such
+  as nginx work out of the box. For hardened deployments, narrow the list to
+  the exact proxy IPs/CIDRs or set it to `[]` to ignore `X-Forwarded-For`
+  entirely. Only list proxies that connect directly to Authify; never list
+  broad public ranges.
   """
 
   import Bitwise
 
+  @default_trusted_proxies [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "::1/128"
+  ]
+
   @type ip_address :: :inet.ip_address()
   @type cidr :: {ip_address(), non_neg_integer()}
+
+  @doc """
+  Returns the default trusted proxy CIDR list (RFC1918 private ranges).
+  """
+  @spec default_trusted_proxies() :: [String.t()]
+  def default_trusted_proxies, do: @default_trusted_proxies
 
   @doc """
   Returns the client IP address for the connection as a string.
@@ -138,7 +155,9 @@ defmodule Authify.ClientIP do
   end
 
   defp configured_trusted_proxies do
-    configured = Application.get_env(:authify, :trusted_proxies, [])
+    configured =
+      Application.get_env(:authify, :trusted_proxies, @default_trusted_proxies)
+
     cache_key = {__MODULE__, :trusted_proxies}
 
     case :persistent_term.get(cache_key, nil) do

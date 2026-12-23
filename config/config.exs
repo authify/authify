@@ -29,12 +29,18 @@ config :authify, AuthifyWeb.Endpoint,
 # default for dev/test over plain HTTP; enabled in production (see prod.exs).
 config :authify, :session_secure, false
 
-# Reverse proxies that may set X-Forwarded-For. Empty by default: forwarding
-# headers from untrusted peers are ignored and the direct peer address is used.
-# Configure with a list of IPs/CIDRs here (e.g. ["127.0.0.1", "10.0.0.0/8"]),
-# or via the TRUSTED_PROXIES environment variable (comma-separated); when set,
-# the environment variable overrides this value.
-config :authify, :trusted_proxies, []
+# Reverse proxies that may set X-Forwarded-For. Defaults to RFC1918 private
+# ranges plus loopback (for same-host reverse proxies such as nginx) so
+# typical internal deployments and Kubernetes ingresses work out of the box;
+# forwarding headers from untrusted peers are ignored and the direct peer
+# address is used. For hardened deployments, narrow this to exact proxy
+# IPs/CIDRs or set it to [] to ignore forwarding headers entirely. Configure
+# with a list of IPs/CIDRs here, or via the TRUSTED_PROXIES environment
+# variable (comma-separated); when set, the environment variable overrides
+# this value.
+config :authify,
+       :trusted_proxies,
+       ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128"]
 
 # Configures the mailer
 #
