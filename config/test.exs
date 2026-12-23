@@ -23,8 +23,8 @@ after_connect_fn =
 pool_size = System.schedulers_online() * 2 + 10
 
 # Preloader tasks spawned by async tests can briefly outnumber the pool. Give
-# queued checkouts enough time to wait instead of dropping requests at
-# DBConnection's tight default ownership timeout (queue_target * 2).
+# queued checkouts enough time to wait instead of dropping requests at the
+# tight default ownership-proxy queue timeout (queue_target * 2).
 queue_target = 1_000
 queue_interval = 5_000
 
