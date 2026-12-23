@@ -503,6 +503,39 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
              } = json_response(conn, 403)
     end
 
+    test "rejects a non-administrator updating an invitation", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitation updates are an administrative action: a non-admin with
+      # the write scope may not mutate invitation fields (token, email,
+      # role, accepted_at, expires_at).
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      update_attrs = %{
+        "invitation" => %{
+          "role" => "admin"
+        }
+      }
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/invitations/#{invitation.id}",
+          update_attrs
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The invitation was not changed
+      assert Authify.Invitations.get_invitation!(invitation.id).role == "user"
+    end
+
     test "returns error for missing invitation parameters", %{
       conn: conn,
       invitation1: invitation,
@@ -555,6 +588,28 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
                  "message" => "Insufficient scope to access this resource"
                }
              } = json_response(conn, 403)
+    end
+
+    test "rejects a non-administrator deleting an invitation", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitation deletion is an administrative action.
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/invitations/#{invitation.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The invitation still exists
+      assert Authify.Invitations.get_invitation!(invitation.id)
     end
   end
 end

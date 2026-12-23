@@ -175,60 +175,60 @@ defmodule AuthifyWeb.API.InvitationsController do
   Updates the specified invitation.
   """
   def update(conn, %{"id" => id, "invitation" => invitation_params}) do
-    case ensure_scope(conn, "invitations:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "invitations:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may update invitations") do
+      organization = conn.assigns.current_organization
 
-        try do
-          invitation = Invitations.get_invitation!(id)
+      try do
+        invitation = Invitations.get_invitation!(id)
 
-          # Ensure invitation belongs to current organization
-          if invitation.organization_id == organization.id do
-            case Invitations.update_invitation(invitation, invitation_params) do
-              {:ok, updated_invitation} ->
-                render_api_response(conn, updated_invitation,
-                  resource_type: "invitation",
-                  exclude: [:token]
-                )
+        # Ensure invitation belongs to current organization
+        if invitation.organization_id == organization.id do
+          case Invitations.update_invitation(invitation, invitation_params) do
+            {:ok, updated_invitation} ->
+              render_api_response(conn, updated_invitation,
+                resource_type: "invitation",
+                exclude: [:token]
+              )
 
-              {:error, %Ecto.Changeset{} = changeset} ->
-                render_validation_errors(conn, changeset)
-            end
-          else
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Invitation not found in organization"
-            )
+            {:error, %Ecto.Changeset{} = changeset} ->
+              render_validation_errors(conn, changeset)
           end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Invitation not found in organization"
-            )
+        else
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Invitation not found in organization"
+          )
         end
-
-      {:error, response} ->
-        response
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Invitation not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
   def update(conn, %{"id" => _id}) do
-    case ensure_scope(conn, "invitations:write") do
-      :ok ->
-        render_error_response(
-          conn,
-          :bad_request,
-          "invalid_request",
-          "Request must include invitation parameters"
-        )
-
-      {:error, response} ->
-        response
+    with :ok <- ensure_scope(conn, "invitations:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may update invitations") do
+      render_error_response(
+        conn,
+        :bad_request,
+        "invalid_request",
+        "Request must include invitation parameters"
+      )
+    else
+      {:error, response} -> response
     end
   end
 
@@ -236,49 +236,49 @@ defmodule AuthifyWeb.API.InvitationsController do
   DELETE /{org_slug}/api/invitations/:id
 
   Delete/cancel an invitation from the organization.
-  Requires invitations:write scope.
+  Requires invitations:write scope and an administrator actor.
   """
   def delete(conn, %{"id" => id}) do
-    case ensure_scope(conn, "invitations:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "invitations:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may delete invitations") do
+      organization = conn.assigns.current_organization
 
-        try do
-          invitation = Invitations.get_invitation!(id)
+      try do
+        invitation = Invitations.get_invitation!(id)
 
-          # Ensure invitation belongs to current organization
-          if invitation.organization_id == organization.id do
-            case Invitations.delete_invitation(invitation) do
-              {:ok, deleted_invitation} ->
-                AuditHelper.log_invitation_revoked(conn, deleted_invitation,
-                  extra_metadata: %{"source" => "api"}
-                )
+        # Ensure invitation belongs to current organization
+        if invitation.organization_id == organization.id do
+          case Invitations.delete_invitation(invitation) do
+            {:ok, deleted_invitation} ->
+              AuditHelper.log_invitation_revoked(conn, deleted_invitation,
+                extra_metadata: %{"source" => "api"}
+              )
 
-                conn |> put_status(:no_content) |> json(%{})
+              conn |> put_status(:no_content) |> json(%{})
 
-              {:error, %Ecto.Changeset{} = changeset} ->
-                render_validation_errors(conn, changeset)
-            end
-          else
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Invitation not found in organization"
-            )
+            {:error, %Ecto.Changeset{} = changeset} ->
+              render_validation_errors(conn, changeset)
           end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Invitation not found in organization"
-            )
+        else
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Invitation not found in organization"
+          )
         end
-
-      {:error, response} ->
-        response
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Invitation not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 end

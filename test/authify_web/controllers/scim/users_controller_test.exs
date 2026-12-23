@@ -432,6 +432,20 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       assert conn.status == 201
     end
+
+    test "returns 400 for a non-boolean active value", %{conn: conn, organization: organization} do
+      params = %{
+        "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        "userName" => "jdoe",
+        "emails" => [%{"value" => "jdoe@example.com"}],
+        "active" => "maybe"
+      }
+
+      conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
+
+      # An invalid `active` is a validation error (400), not a server crash
+      assert conn.status == 400
+    end
   end
 
   describe "PUT /scim/v2/Users/:id" do
@@ -603,6 +617,24 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       conn = put(conn, "/#{organization.slug}/scim/v2/Users/#{user.id}", params)
 
       assert conn.status == 403
+    end
+
+    test "returns 400 for a non-boolean active value", %{conn: conn, organization: organization} do
+      user = user_fixture(organization: organization, active: true)
+
+      params = %{
+        "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        "userName" => user.username,
+        "active" => "maybe"
+      }
+
+      conn = put(conn, "/#{organization.slug}/scim/v2/Users/#{user.id}", params)
+
+      # An invalid `active` is a validation error (400), not a server crash
+      assert conn.status == 400
+
+      # The user's status is unchanged
+      assert Accounts.get_user(user.id).active == true
     end
   end
 
