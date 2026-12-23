@@ -31,8 +31,9 @@ config :authify, :session_secure, false
 
 # Reverse proxies that may set X-Forwarded-For. Empty by default: forwarding
 # headers from untrusted peers are ignored and the direct peer address is used.
-# Configure with a list of IPs/CIDRs, or via the TRUSTED_PROXIES environment
-# variable (comma-separated) in runtime.exs.
+# Configure with a list of IPs/CIDRs here (e.g. ["127.0.0.1", "10.0.0.0/8"]),
+# or via the TRUSTED_PROXIES environment variable (comma-separated); when set,
+# the environment variable overrides this value.
 config :authify, :trusted_proxies, []
 
 # Configures the mailer

@@ -1,4 +1,4 @@
-defmodule AuthifyWeb.Helpers.ClientIP do
+defmodule Authify.ClientIP do
   @moduledoc """
   Resolves the client IP address for a connection, safely handling
   `X-Forwarded-For` headers.
@@ -128,39 +128,19 @@ defmodule AuthifyWeb.Helpers.ClientIP do
   end
 
   defp configured_trusted_proxies do
-    proxies = Application.get_env(:authify, :trusted_proxies, [])
+    configured = Application.get_env(:authify, :trusted_proxies, [])
+    cache_key = {__MODULE__, :trusted_proxies}
 
-    if parsed_cidr_list?(proxies) do
-      proxies
-    else
-      parse_trusted_proxies(proxies)
+    case :persistent_term.get(cache_key, nil) do
+      {^configured, parsed} ->
+        parsed
+
+      _stale_or_missing ->
+        parsed = parse_trusted_proxies(configured)
+        :persistent_term.put(cache_key, {configured, parsed})
+        parsed
     end
   end
-
-  defp parsed_cidr_list?(proxies) when is_list(proxies) do
-    Enum.all?(proxies, &parsed_cidr?/1)
-  end
-
-  defp parsed_cidr_list?(_proxies), do: false
-
-  defp parsed_cidr?({ip, prefix}) when is_integer(prefix) do
-    valid_parsed_cidr?(ip, prefix)
-  end
-
-  defp parsed_cidr?(_other), do: false
-
-  defp valid_parsed_cidr?({a, b, c, d} = ip, prefix)
-       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) do
-    prefix in 0..32 and valid_ip?(ip) and normalize_ip(ip) == ip
-  end
-
-  defp valid_parsed_cidr?({a, b, c, d, e, f, g, h} = ip, prefix)
-       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
-              is_integer(e) and is_integer(f) and is_integer(g) and is_integer(h) do
-    prefix in 0..128 and valid_ip?(ip) and normalize_ip(ip) == ip
-  end
-
-  defp valid_parsed_cidr?(_ip, _prefix), do: false
 
   defp resolve_forwarded_ip(conn, peer_ip, trusted_proxies) do
     conn

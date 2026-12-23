@@ -3,14 +3,14 @@ defmodule AuthifyWeb.Helpers.ConnHelpers do
   Helper functions for extracting information from Plug.Conn structs.
   """
 
-  alias AuthifyWeb.Helpers.ClientIP
+  alias Authify.ClientIP
 
   @doc """
   Extracts the client IP address from the connection.
 
   `X-Forwarded-For` is honored only when the immediate peer is a configured
-  trusted proxy (see `AuthifyWeb.Helpers.ClientIP`); otherwise the direct
-  `remote_ip` is returned.
+  trusted proxy (see `Authify.ClientIP`); otherwise the direct `remote_ip` is
+  returned.
   """
   defdelegate get_client_ip(conn), to: ClientIP
 

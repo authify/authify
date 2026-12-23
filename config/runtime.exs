@@ -73,18 +73,22 @@ end
 # Comma-separated list of IP addresses and/or CIDR ranges of reverse proxies
 # (load balancers, ingresses, local reverse proxies) that connect directly to
 # Authify and are allowed to supply X-Forwarded-For. Empty by default so
-# X-Forwarded-For is ignored unless a proxy is explicitly configured.
+# X-Forwarded-For is ignored unless a proxy is explicitly configured in
+# config/*.exs (see config/config.exs) or via this environment variable. When
+# set, this variable overrides the application config list.
 #
 # Only list addresses that can reach Authify directly; never trust broad
 # public ranges. Examples:
 #   TRUSTED_PROXIES=127.0.0.1
 #   TRUSTED_PROXIES=127.0.0.0/8,::1
 #   TRUSTED_PROXIES=10.0.0.0/8,fd00::/8
-config :authify,
-       :trusted_proxies,
-       AuthifyWeb.Helpers.ClientIP.parse_env_trusted_proxies(
-         System.get_env("TRUSTED_PROXIES", "")
-       )
+if trusted_proxies = System.get_env("TRUSTED_PROXIES") do
+  # When set, the environment variable overrides any list configured in
+  # config/*.exs. When unset, the application config value is left untouched.
+  config :authify,
+         :trusted_proxies,
+         Authify.ClientIP.parse_env_trusted_proxies(trusted_proxies)
+end
 
 # ## Cluster Configuration
 #

@@ -442,7 +442,7 @@ defmodule Authify.AuditLog do
       actor_type: if(user, do: "user", else: "system"),
       actor_id: user && user.id,
       actor_name: user && "#{user.first_name} #{user.last_name}",
-      ip_address: AuthifyWeb.Helpers.ConnHelpers.get_client_ip(conn),
+      ip_address: Authify.ClientIP.get_client_ip(conn),
       user_agent: Plug.Conn.get_req_header(conn, "user-agent") |> List.first()
     }
   end
@@ -467,7 +467,7 @@ defmodule Authify.AuditLog do
       actor_type: "application",
       actor_id: application.id,
       actor_name: application.name,
-      ip_address: AuthifyWeb.Helpers.ConnHelpers.get_client_ip(conn),
+      ip_address: Authify.ClientIP.get_client_ip(conn),
       user_agent: Plug.Conn.get_req_header(conn, "user-agent") |> List.first(),
       metadata: %{client_id: application.client_id}
     }

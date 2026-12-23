@@ -177,10 +177,12 @@ forwarded chain is parsed from right to left, skipping trusted proxies:
 -e TRUSTED_PROXIES="10.0.0.0/8,fd00::/8"
 ```
 
-Only list proxies that connect directly to Authify. The default is empty; do
-not list broad public ranges. The Kubernetes ConfigMap leaves `TRUSTED_PROXIES`
-unset by default — when using the included ingress, set it to your cluster's
-ingress controller pod/node CIDR (see `k8s/README.md`).
+You can also set the list in application config (`config :authify,
+:trusted_proxies, ["127.0.0.1", "10.0.0.0/8"]`); when `TRUSTED_PROXIES` is set it
+overrides that list. Only list proxies that connect directly to Authify. The
+default is empty; do not list broad public ranges. The Kubernetes ConfigMap
+leaves `TRUSTED_PROXIES` unset by default — when using the included ingress,
+set it to your cluster's ingress controller pod/node CIDR (see `k8s/README.md`).
 
 > **Note:** Production marks the session cookie `Secure`, so it is only sent over HTTPS. If you run a production image over plain HTTP, sessions will not work unless you recompile with `config :authify, :session_secure, false` (see `config/prod.exs`).
 

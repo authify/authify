@@ -16,7 +16,7 @@ defmodule AuthifyWeb.Plugs.RateLimiter do
   Rate limits are configured per-plug and can be customized via
   application config or environment variables.
 
-  Client IPs are resolved through `AuthifyWeb.Helpers.ClientIP`, which honors
+  Client IPs are resolved through `Authify.ClientIP`, which honors
   `X-Forwarded-For` only when the immediate peer is listed in the
   `:trusted_proxies` application config / `TRUSTED_PROXIES` environment
   variable.
@@ -216,7 +216,7 @@ defmodule AuthifyWeb.Plugs.RateLimiter do
   defp get_client_id(conn) do
     # Honor X-Forwarded-For only from configured trusted proxies; direct
     # connections and untrusted peers use the peer address.
-    AuthifyWeb.Helpers.ClientIP.get_client_ip(conn)
+    Authify.ClientIP.get_client_ip(conn)
   end
 
   defp get_user_id(conn) do

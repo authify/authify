@@ -1,9 +1,9 @@
-defmodule AuthifyWeb.Helpers.ClientIPTest do
+defmodule Authify.ClientIPTest do
   # async: false — some tests modify the global :trusted_proxies application
   # config to exercise the configured path.
   use ExUnit.Case, async: false
 
-  alias AuthifyWeb.Helpers.ClientIP
+  alias Authify.ClientIP
 
   import Plug.Conn, only: [prepend_req_headers: 2, put_req_header: 3]
   import Plug.Test, only: [conn: 2]
@@ -279,9 +279,9 @@ defmodule AuthifyWeb.Helpers.ClientIPTest do
                "198.51.100.7"
     end
 
-    test "uses the configured application environment" do
+    test "uses the configured application environment and invalidates cached config" do
       original = Application.get_env(:authify, :trusted_proxies)
-      Application.put_env(:authify, :trusted_proxies, "10.0.0.0/8")
+      Application.put_env(:authify, :trusted_proxies, ["10.0.0.0/8"])
 
       on_exit(fn ->
         if original == nil do
@@ -291,11 +291,19 @@ defmodule AuthifyWeb.Helpers.ClientIPTest do
         end
       end)
 
-      conn = conn_with({10, 1, 2, 3}, "198.51.100.7")
-      assert ClientIP.get_client_ip(conn) == "198.51.100.7"
+      proxied_conn = conn_with({10, 1, 2, 3}, "198.51.100.7")
+      assert ClientIP.get_client_ip(proxied_conn) == "198.51.100.7"
+
+      # Changing config (as tests do via Application.put_env) must not return
+      # a stale cached proxy list.
+      Application.put_env(:authify, :trusted_proxies, [])
 
       untrusted = conn_with({203, 0, 113, 10}, "198.51.100.7")
+      assert ClientIP.get_client_ip(proxied_conn) == "10.1.2.3"
       assert ClientIP.get_client_ip(untrusted) == "203.0.113.10"
+
+      Application.put_env(:authify, :trusted_proxies, "10.0.0.0/8")
+      assert ClientIP.get_client_ip(proxied_conn) == "198.51.100.7"
     end
   end
 end
