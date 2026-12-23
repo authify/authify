@@ -20,7 +20,7 @@ defmodule AuthifyWeb.DashboardControllerTest do
         "first_name" => "Admin",
         "last_name" => "User",
         "username" => "admin",
-        "email" => "admin@test.com",
+        "email" => unique_email("admin@test.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }
@@ -60,7 +60,7 @@ defmodule AuthifyWeb.DashboardControllerTest do
         "first_name" => "Regular",
         "last_name" => "User",
         "username" => "user",
-        "email" => "user@test.com",
+        "email" => unique_email("user@test.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }
@@ -83,7 +83,7 @@ defmodule AuthifyWeb.DashboardControllerTest do
       conn = get(conn, ~p"/#{organization.slug}/dashboard")
 
       assert html_response(conn, 200) =~ "Admin User"
-      assert html_response(conn, 200) =~ "admin@test.com"
+      assert html_response(conn, 200) =~ unique_email("admin@test.com")
       assert html_response(conn, 200) =~ "Admin"
     end
 
@@ -97,7 +97,7 @@ defmodule AuthifyWeb.DashboardControllerTest do
 
       assert html_response(conn, 200) =~ "Signed in as"
       assert html_response(conn, 200) =~ "Admin User"
-      assert html_response(conn, 200) =~ "admin@test.com"
+      assert html_response(conn, 200) =~ unique_email("admin@test.com")
     end
   end
 
@@ -111,8 +111,8 @@ defmodule AuthifyWeb.DashboardControllerTest do
       global_admin_attrs = %{
         "first_name" => "Global",
         "last_name" => "Admin",
-        "username" => "globaladmin",
-        "email" => "globaladmin@test.com",
+        "username" => unique_username("globaladmin"),
+        "email" => unique_email("globaladmin@test.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }

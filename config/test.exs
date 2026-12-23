@@ -8,10 +8,10 @@ config :authify, env: :test
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
-# Use READ COMMITTED isolation for test connections to eliminate MySQL InnoDB gap
-# locking, which causes intermittent deadlocks when async tests concurrently insert
-# rows into tables with unique indexes (e.g. organizations.slug, user_emails.value).
-# READ COMMITTED uses row-level locks only, avoiding gap locks entirely.
+# Use READ COMMITTED isolation for test connections to reduce MySQL InnoDB gap
+# locking during ordinary reads/scans. Note that duplicate-key checks on unique
+# indexes still take gap/next-key locks, so async sandbox tests must not insert
+# the same unique-key values concurrently (see Authify.TestUnique).
 after_connect_fn =
   {MyXQL, :query!, ["SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED", []]}
 

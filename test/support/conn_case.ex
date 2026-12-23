@@ -27,6 +27,7 @@ defmodule AuthifyWeb.ConnCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import AuthifyWeb.ConnCase
+      import Authify.TestUnique
     end
   end
 

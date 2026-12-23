@@ -528,7 +528,7 @@ defmodule AuthifyWeb.API.ScimClientsControllerTest do
       conn: conn,
       organization: organization
     } do
-      other_org = organization_fixture(name: "Other Org", slug: "other-org")
+      other_org = organization_fixture(name: "Other Org", slug: unique_slug("other-org"))
       scim_client = scim_client_fixture(organization: other_org)
 
       # Try to access from current org's context (should fail)
@@ -542,7 +542,7 @@ defmodule AuthifyWeb.API.ScimClientsControllerTest do
       organization: organization
     } do
       # Create client for other org
-      other_org = organization_fixture(name: "Other Org", slug: "other-org")
+      other_org = organization_fixture(name: "Other Org", slug: unique_slug("other-org"))
       _other_client = scim_client_fixture(organization: other_org, name: "Other Client")
 
       conn = get(conn, "/#{organization.slug}/api/scim-clients")

@@ -19,7 +19,9 @@ defmodule AuthifyWeb.SAMLRealWorldFlowsTest do
       # Step 1: Create organization with admin and user
       org = organization_fixture(%{name: "Enterprise Corp", slug: "enterprise"})
       _admin = admin_user_fixture(org)
-      user = user_for_organization_fixture(org, %{"email" => "employee@enterprise.com"})
+
+      user =
+        user_for_organization_fixture(org, %{"email" => unique_email("employee@enterprise.com")})
 
       # Step 2: Admin creates multiple SAML service providers
       {:ok, sp1} =
@@ -176,7 +178,7 @@ defmodule AuthifyWeb.SAMLRealWorldFlowsTest do
 
       user =
         user_for_organization_fixture(org, %{
-          "email" => "john.doe@example.com",
+          "email" => unique_email("john.doe@example.com"),
           "first_name" => "John",
           "last_name" => "Doe"
         })
@@ -228,7 +230,7 @@ defmodule AuthifyWeb.SAMLRealWorldFlowsTest do
 
       # Verify user data is available for assertion generation
       session_user = Authify.Accounts.get_user!(session.user_id)
-      assert User.get_primary_email_value(session_user) == "john.doe@example.com"
+      assert User.get_primary_email_value(session_user) == unique_email("john.doe@example.com")
       assert session_user.first_name == "John"
       assert session_user.last_name == "Doe"
     end

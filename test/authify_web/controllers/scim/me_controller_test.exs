@@ -10,7 +10,7 @@ defmodule AuthifyWeb.SCIM.MeControllerTest do
 
   setup %{conn: conn} do
     organization = organization_fixture()
-    user = user_fixture(organization: organization, email: "me@example.com")
+    user = user_fixture(organization: organization, email: unique_email("me@example.com"))
 
     conn =
       conn
@@ -110,7 +110,7 @@ defmodule AuthifyWeb.SCIM.MeControllerTest do
       update_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "updated@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("updated@example.com"), "primary" => true}],
         "name" => %{"givenName" => "Updated", "familyName" => "Name"},
         "active" => true
       }
@@ -131,7 +131,7 @@ defmodule AuthifyWeb.SCIM.MeControllerTest do
 
       # Emails are now persisted (previously silently dropped)
       updated_user = Authify.Repo.preload(updated_user, :emails)
-      assert Enum.map(updated_user.emails, & &1.value) == ["updated@example.com"]
+      assert Enum.map(updated_user.emails, & &1.value) == [unique_email("updated@example.com")]
     end
 
     test "updates the primary email when userName is an email address", %{
@@ -141,7 +141,7 @@ defmodule AuthifyWeb.SCIM.MeControllerTest do
     } do
       update_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        "userName" => "newme@example.com"
+        "userName" => unique_email("newme@example.com")
       }
 
       conn = put(conn, "/#{organization.slug}/scim/v2/Me", update_params)
@@ -149,7 +149,9 @@ defmodule AuthifyWeb.SCIM.MeControllerTest do
       assert conn.status == 200
 
       updated_user = Authify.Repo.preload(Accounts.get_user(user.id), :emails)
-      assert Enum.find(updated_user.emails, & &1.primary).value == "newme@example.com"
+
+      assert Enum.find(updated_user.emails, & &1.primary).value ==
+               unique_email("newme@example.com")
     end
 
     test "requires scim:me:write scope", %{conn: conn, organization: organization, user: user} do

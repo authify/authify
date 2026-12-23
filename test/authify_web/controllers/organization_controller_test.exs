@@ -80,7 +80,7 @@ defmodule AuthifyWeb.OrganizationControllerTest do
       user_params = %{
         "first_name" => "John",
         "last_name" => "Doe",
-        "email" => "john@test.com",
+        "email" => unique_email("john@test.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }
@@ -143,7 +143,7 @@ defmodule AuthifyWeb.OrganizationControllerTest do
       user_params = %{
         "first_name" => "Jane",
         "last_name" => "Smith",
-        "email" => "jane@second.com",
+        "email" => unique_email("jane@second.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }

@@ -107,7 +107,7 @@ defmodule AuthifyTest.SCIMConsumerIntegrationTest do
       SCIMConsumer.create_user(consumer, %{
         userName: member_name,
         name: %{givenName: "E2E", familyName: "Member"},
-        emails: [%{value: "member@example.com"}]
+        emails: [%{value: unique_email("member@example.com")}]
       })
 
     assert {:ok, added} =

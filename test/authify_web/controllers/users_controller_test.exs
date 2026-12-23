@@ -219,8 +219,10 @@ defmodule AuthifyWeb.UsersControllerTest do
       global_admin_attrs = %{
         "first_name" => "Global",
         "last_name" => "Admin",
-        "username" => "globaladmin",
-        "emails" => [%{"value" => "globaladmin@test.com", "type" => "work", "primary" => true}],
+        "username" => unique_username("globaladmin"),
+        "emails" => [
+          %{"value" => unique_email("globaladmin@test.com"), "type" => "work", "primary" => true}
+        ],
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }
@@ -304,8 +306,10 @@ defmodule AuthifyWeb.UsersControllerTest do
       global_admin_attrs = %{
         "first_name" => "Global",
         "last_name" => "Admin",
-        "username" => "globaladmin",
-        "emails" => [%{"value" => "globaladmin@test.com", "type" => "work", "primary" => true}],
+        "username" => unique_username("globaladmin"),
+        "emails" => [
+          %{"value" => unique_email("globaladmin@test.com"), "type" => "work", "primary" => true}
+        ],
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }
@@ -365,7 +369,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "John",
         "last_name" => "Doe",
-        "email" => "john.doe@example.com",
+        "email" => unique_email("john.doe@example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "role" => "user"
@@ -387,7 +391,7 @@ defmodule AuthifyWeb.UsersControllerTest do
 
       # Verify user was created and added to organization
       created_user = Accounts.get_user!(id)
-      assert User.get_primary_email_value(created_user) == "john.doe@example.com"
+      assert User.get_primary_email_value(created_user) == unique_email("john.doe@example.com")
       assert created_user.first_name == "John"
       assert created_user.last_name == "Doe"
       assert created_user.active
@@ -404,7 +408,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "John",
         "last_name" => "Doe",
-        "email" => "verify-me@example.com",
+        "email" => unique_email("verify-me@example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "role" => "user"
@@ -440,7 +444,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "Jane",
         "last_name" => "Admin",
-        "email" => "jane.admin@example.com",
+        "email" => unique_email("jane.admin@example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "role" => "admin"
@@ -496,7 +500,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "Web",
         "last_name" => "NoName",
-        "email" => "web.no-name@example.com",
+        "email" => unique_email("web.no-name@example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "role" => "user"
@@ -526,7 +530,9 @@ defmodule AuthifyWeb.UsersControllerTest do
       {:ok, existing} =
         Accounts.create_user_with_role(
           %{
-            "emails" => [%{"value" => "taken@example.com", "type" => "work", "primary" => true}],
+            "emails" => [
+              %{"value" => unique_email("taken@example.com"), "type" => "work", "primary" => true}
+            ],
             "first_name" => "Taken",
             "last_name" => "Name",
             "password" => "SecureP@ssw0rd!",
@@ -538,7 +544,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "Web",
         "last_name" => "Dupe",
-        "email" => "web.dupe@example.com",
+        "email" => unique_email("web.dupe@example.com"),
         "username" => existing.username,
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
@@ -566,7 +572,7 @@ defmodule AuthifyWeb.UsersControllerTest do
       user_params = %{
         "first_name" => "John",
         "last_name" => "Doe",
-        "email" => "john.doe@example.com",
+        "email" => unique_email("john.doe@example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "role" => "user"
@@ -774,7 +780,7 @@ defmodule AuthifyWeb.UsersControllerTest do
           "user" => %{
             "first_name" => regular_user.first_name,
             "last_name" => regular_user.last_name,
-            "email" => "attacker-changed@example.com"
+            "email" => unique_email("attacker-changed@example.com")
           }
         })
 
@@ -978,8 +984,10 @@ defmodule AuthifyWeb.UsersControllerTest do
       global_admin_attrs = %{
         "first_name" => "Global",
         "last_name" => "Admin",
-        "username" => "globaladmin",
-        "emails" => [%{"value" => "globaladmin@test.com", "type" => "work", "primary" => true}],
+        "username" => unique_username("globaladmin"),
+        "emails" => [
+          %{"value" => unique_email("globaladmin@test.com"), "type" => "work", "primary" => true}
+        ],
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!"
       }

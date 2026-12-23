@@ -21,7 +21,7 @@ defmodule AuthifyWeb.AppLinkControllerTest do
     {:ok, user} =
       Accounts.create_user_with_role(
         %{
-          "email" => "user@test.org",
+          "email" => unique_email("user@test.org"),
           "username" => "testuser",
           "password" => "SecurePassword123!",
           "password_confirmation" => "SecurePassword123!",

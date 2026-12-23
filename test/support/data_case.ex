@@ -23,6 +23,7 @@ defmodule Authify.DataCase do
       import Ecto.Changeset
       import Ecto.Query
       import Authify.DataCase
+      import Authify.TestUnique
     end
   end
 

@@ -370,7 +370,7 @@ defmodule AuthifyTest.SCIMConsumerTest do
         SCIMConsumer.create_user(consumer, %{
           userName: user_name,
           name: %{givenName: "Member", familyName: "User"},
-          emails: [%{value: "member@example.com"}]
+          emails: [%{value: unique_email("member@example.com")}]
         })
 
       group_name = "grp-members-#{System.monotonic_time()}"

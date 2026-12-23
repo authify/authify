@@ -24,8 +24,8 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
   describe "GET /scim/v2/Users" do
     test "returns list of users with pagination", %{conn: conn, organization: organization} do
       # Create test users
-      user1 = user_fixture(organization: organization, email: "alice@example.com")
-      user2 = user_fixture(organization: organization, email: "bob@example.com")
+      user1 = user_fixture(organization: organization, email: unique_email("alice@example.com"))
+      user2 = user_fixture(organization: organization, email: unique_email("bob@example.com"))
 
       conn = get(conn, "/#{organization.slug}/scim/v2/Users")
 
@@ -52,7 +52,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
     } do
       # Create 5 users
       Enum.each(1..5, fn i ->
-        user_fixture(organization: organization, email: "user#{i}@example.com")
+        user_fixture(organization: organization, email: unique_email("user#{i}@example.com"))
       end)
 
       # Get first page
@@ -86,10 +86,18 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
     test "filters users by userName", %{conn: conn, organization: organization} do
       user =
-        user_fixture(organization: organization, username: "jsmith", email: "jsmith@example.com")
+        user_fixture(
+          organization: organization,
+          username: "jsmith",
+          email: unique_email("jsmith@example.com")
+        )
 
       _other =
-        user_fixture(organization: organization, username: "bjones", email: "bjones@example.com")
+        user_fixture(
+          organization: organization,
+          username: "bjones",
+          email: unique_email("bjones@example.com")
+        )
 
       conn = get(conn, "/#{organization.slug}/scim/v2/Users?filter=userName eq \"jsmith\"")
       response = json_response(conn, 200)
@@ -101,11 +109,14 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
     end
 
     test "filters users by email", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "alice@example.com")
-      _other = user_fixture(organization: organization, email: "bob@example.com")
+      user = user_fixture(organization: organization, email: unique_email("alice@example.com"))
+      _other = user_fixture(organization: organization, email: unique_email("bob@example.com"))
 
       conn =
-        get(conn, "/#{organization.slug}/scim/v2/Users?filter=emails eq \"alice@example.com\"")
+        get(
+          conn,
+          "/#{organization.slug}/scim/v2/Users?filter=emails eq \"#{unique_email("alice@example.com")}\""
+        )
 
       response = json_response(conn, 200)
 
@@ -163,7 +174,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         user_fixture(
           organization: organization,
           username: "jsmith",
-          email: "jsmith@example.com",
+          email: unique_email("jsmith@example.com"),
           first_name: "John",
           last_name: "Smith",
           external_id: "ext-123"
@@ -182,7 +193,11 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       assert response["name"]["familyName"] == "Smith"
 
       assert response["emails"] == [
-               %{"value" => "jsmith@example.com", "primary" => true, "type" => "work"}
+               %{
+                 "value" => unique_email("jsmith@example.com"),
+                 "primary" => true,
+                 "type" => "work"
+               }
              ]
 
       assert response["active"] == true
@@ -253,7 +268,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
           "familyName" => "Doe"
         },
         "emails" => [
-          %{"value" => "jdoe@example.com", "primary" => true}
+          %{"value" => unique_email("jdoe@example.com"), "primary" => true}
         ],
         "active" => true
       }
@@ -280,14 +295,17 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       assert user.external_id == "hr-12345"
       assert user.first_name == "Jane"
       assert user.last_name == "Doe"
-      assert Authify.Accounts.User.get_primary_email_value(user) == "jdoe@example.com"
+
+      assert Authify.Accounts.User.get_primary_email_value(user) ==
+               unique_email("jdoe@example.com")
+
       assert user.organization_id == organization.id
     end
 
     test "uses userName as email when it contains @", %{conn: conn, organization: organization} do
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        "userName" => "jane@example.com",
+        "userName" => unique_email("jane@example.com"),
         "name" => %{
           "givenName" => "Jane",
           "familyName" => "Doe"
@@ -300,7 +318,9 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       response = json_response(conn, 201)
 
       user = Accounts.get_user(String.to_integer(response["id"]))
-      assert Authify.Accounts.User.get_primary_email_value(user) == "jane@example.com"
+
+      assert Authify.Accounts.User.get_primary_email_value(user) ==
+               unique_email("jane@example.com")
     end
 
     test "uses userName as username when it doesn't contain @", %{
@@ -310,7 +330,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "jdoe",
-        "emails" => [%{"value" => "jdoe@example.com"}]
+        "emails" => [%{"value" => unique_email("jdoe@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -320,7 +340,9 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       user = Accounts.get_user(String.to_integer(response["id"]))
       assert user.username == "jdoe"
-      assert Authify.Accounts.User.get_primary_email_value(user) == "jdoe@example.com"
+
+      assert Authify.Accounts.User.get_primary_email_value(user) ==
+               unique_email("jdoe@example.com")
     end
 
     test "uses primary email when multiple emails provided", %{
@@ -331,9 +353,9 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "jdoe",
         "emails" => [
-          %{"value" => "work@example.com", "type" => "work", "primary" => false},
-          %{"value" => "primary@example.com", "type" => "work", "primary" => true},
-          %{"value" => "other@example.com", "type" => "home", "primary" => false}
+          %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => false},
+          %{"value" => unique_email("primary@example.com"), "type" => "work", "primary" => true},
+          %{"value" => unique_email("other@example.com"), "type" => "home", "primary" => false}
         ]
       }
 
@@ -343,7 +365,9 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       response = json_response(conn, 201)
 
       user = Accounts.get_user(String.to_integer(response["id"]))
-      assert Authify.Accounts.User.get_primary_email_value(user) == "primary@example.com"
+
+      assert Authify.Accounts.User.get_primary_email_value(user) ==
+               unique_email("primary@example.com")
     end
 
     test "returns 409 for duplicate externalId", %{conn: conn, organization: organization} do
@@ -354,7 +378,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "different",
         "externalId" => "hr-12345",
-        "emails" => [%{"value" => "different@example.com"}]
+        "emails" => [%{"value" => unique_email("different@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -367,12 +391,13 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
     end
 
     test "returns 409 for duplicate email", %{conn: conn, organization: organization} do
-      _existing = user_fixture(organization: organization, email: "existing@example.com")
+      _existing =
+        user_fixture(organization: organization, email: unique_email("existing@example.com"))
 
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "newuser",
-        "emails" => [%{"value" => "existing@example.com"}]
+        "emails" => [%{"value" => unique_email("existing@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -381,7 +406,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       response = json_response(conn, 409)
 
       assert response["scimType"] == "uniqueness"
-      assert String.contains?(response["detail"], "existing@example.com")
+      assert String.contains?(response["detail"], unique_email("existing@example.com"))
     end
 
     test "returns 409 for duplicate userName", %{conn: conn, organization: organization} do
@@ -390,7 +415,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "jsmith",
-        "emails" => [%{"value" => "different@example.com"}]
+        "emails" => [%{"value" => unique_email("different@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -409,7 +434,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "jdoe",
-        "emails" => [%{"value" => "jdoe@example.com"}]
+        "emails" => [%{"value" => unique_email("jdoe@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -424,8 +449,8 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        "userName" => "jdoe@example.com",
-        "emails" => [%{"value" => "jdoe@example.com"}]
+        "userName" => unique_email("jdoe@example.com"),
+        "emails" => [%{"value" => unique_email("jdoe@example.com")}]
       }
 
       conn = post(conn, "/#{organization.slug}/scim/v2/Users", params)
@@ -451,7 +476,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
           "givenName" => "New",
           "familyName" => "Name"
         },
-        "emails" => [%{"value" => "newname@example.com"}],
+        "emails" => [%{"value" => unique_email("newname@example.com")}],
         "active" => false
       }
 
@@ -471,14 +496,14 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       # Emails are now persisted (previously silently dropped)
       updated_user = Authify.Repo.preload(updated_user, :emails)
-      assert Enum.map(updated_user.emails, & &1.value) == ["newname@example.com"]
+      assert Enum.map(updated_user.emails, & &1.value) == [unique_email("newname@example.com")]
     end
 
     test "leaves emails untouched when omitted from a PUT", %{
       conn: conn,
       organization: organization
     } do
-      user = user_fixture(organization: organization, email: "keep@example.com")
+      user = user_fixture(organization: organization, email: unique_email("keep@example.com"))
 
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
@@ -491,11 +516,11 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       assert conn.status == 200
 
       updated_user = Authify.Repo.preload(Accounts.get_user(user.id), :emails)
-      assert Enum.map(updated_user.emails, & &1.value) == ["keep@example.com"]
+      assert Enum.map(updated_user.emails, & &1.value) == [unique_email("keep@example.com")]
     end
 
     test "rejects an empty emails collection", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "keep@example.com")
+      user = user_fixture(organization: organization, email: unique_email("keep@example.com"))
 
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
@@ -510,7 +535,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       # Existing email is preserved
       updated_user = Authify.Repo.preload(Accounts.get_user(user.id), :emails)
-      assert Enum.map(updated_user.emails, & &1.value) == ["keep@example.com"]
+      assert Enum.map(updated_user.emails, & &1.value) == [unique_email("keep@example.com")]
     end
 
     test "updates the primary email when userName is an email address", %{
@@ -521,14 +546,14 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         user_fixture(
           organization: organization,
           emails: [
-            %{"value" => "work@example.com", "type" => "work", "primary" => true},
-            %{"value" => "home@example.com", "type" => "home"}
+            %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+            %{"value" => unique_email("home@example.com"), "type" => "home"}
           ]
         )
 
       params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        "userName" => "new-work@example.com"
+        "userName" => unique_email("new-work@example.com")
       }
 
       conn = put(conn, "/#{organization.slug}/scim/v2/Users/#{user.id}", params)
@@ -537,8 +562,10 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       updated_user = Authify.Repo.preload(Accounts.get_user(user.id), :emails)
       values = updated_user.emails |> Enum.map(& &1.value) |> Enum.sort()
-      assert values == ["home@example.com", "new-work@example.com"]
-      assert Enum.find(updated_user.emails, & &1.primary).value == "new-work@example.com"
+      assert values == [unique_email("home@example.com"), unique_email("new-work@example.com")]
+
+      assert Enum.find(updated_user.emails, & &1.primary).value ==
+               unique_email("new-work@example.com")
     end
 
     test "prevents modification of immutable externalId", %{
@@ -551,7 +578,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "updated",
         "externalId" => "new-id",
-        "emails" => [%{"value" => "updated@example.com"}]
+        "emails" => [%{"value" => unique_email("updated@example.com")}]
       }
 
       conn = put(conn, "/#{organization.slug}/scim/v2/Users/#{user.id}", params)
@@ -682,7 +709,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
           %{
             "op" => "replace",
             "value" => %{
-              "userName" => "updated@example.com",
+              "userName" => unique_email("updated@example.com"),
               "name" => %{"givenName" => "Updated", "familyName" => "User"},
               "active" => false
             }
@@ -836,14 +863,14 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
     end
 
     test "adds a new email value to the collection", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "primary@example.com")
+      user = user_fixture(organization: organization, email: unique_email("primary@example.com"))
 
       params = %{
         "Operations" => [
           %{
             "op" => "add",
             "path" => "emails",
-            "value" => [%{"value" => "secondary@example.com", "type" => "home"}]
+            "value" => [%{"value" => unique_email("secondary@example.com"), "type" => "home"}]
           }
         ]
       }
@@ -854,21 +881,21 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       emails = json_response(conn, 200)["emails"]
 
       assert emails |> Enum.map(& &1["value"]) |> Enum.sort() ==
-               ["primary@example.com", "secondary@example.com"]
+               [unique_email("primary@example.com"), unique_email("secondary@example.com")]
 
       # Existing primary is preserved when adding an entry without one.
-      assert Enum.find(emails, & &1["primary"])["value"] == "primary@example.com"
+      assert Enum.find(emails, & &1["primary"])["value"] == unique_email("primary@example.com")
     end
 
     test "replaces the entire email collection", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "old@example.com")
+      user = user_fixture(organization: organization, email: unique_email("old@example.com"))
 
       params = %{
         "Operations" => [
           %{
             "op" => "replace",
             "path" => "emails",
-            "value" => [%{"value" => "new@example.com", "type" => "work"}]
+            "value" => [%{"value" => unique_email("new@example.com"), "type" => "work"}]
           }
         ]
       }
@@ -879,7 +906,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       emails = json_response(conn, 200)["emails"]
 
       assert length(emails) == 1
-      assert hd(emails)["value"] == "new@example.com"
+      assert hd(emails)["value"] == unique_email("new@example.com")
       # A primary is forced when the value list omits one.
       assert hd(emails)["primary"] == true
     end
@@ -889,8 +916,8 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         user_fixture(
           organization: organization,
           emails: [
-            %{"value" => "work@example.com", "type" => "work", "primary" => true},
-            %{"value" => "home@example.com", "type" => "home"}
+            %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+            %{"value" => unique_email("home@example.com"), "type" => "home"}
           ]
         )
 
@@ -899,7 +926,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
           %{
             "op" => "add",
             "path" => ~s(emails[type eq "work"].value),
-            "value" => "newwork@example.com"
+            "value" => unique_email("newwork@example.com")
           }
         ]
       }
@@ -908,21 +935,25 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       assert conn.status == 200
       values = json_response(conn, 200)["emails"] |> Enum.map(& &1["value"]) |> Enum.sort()
-      assert values == ["home@example.com", "newwork@example.com"]
+      assert values == [unique_email("home@example.com"), unique_email("newwork@example.com")]
 
       updated = Authify.Repo.preload(Accounts.get_user(user.id), :emails)
-      assert Enum.any?(updated.emails, &(&1.value == "newwork@example.com" and &1.type == "work"))
+
+      assert Enum.any?(
+               updated.emails,
+               &(&1.value == unique_email("newwork@example.com") and &1.type == "work")
+             )
     end
 
     test "creates a selected email when none matches", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "work@example.com")
+      user = user_fixture(organization: organization, email: unique_email("work@example.com"))
 
       params = %{
         "Operations" => [
           %{
             "op" => "add",
             "path" => ~s(emails[type eq "home"].value),
-            "value" => "home@example.com"
+            "value" => unique_email("home@example.com")
           }
         ]
       }
@@ -932,7 +963,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
       assert conn.status == 200
       emails = json_response(conn, 200)["emails"]
 
-      home = Enum.find(emails, &(&1["value"] == "home@example.com"))
+      home = Enum.find(emails, &(&1["value"] == unique_email("home@example.com")))
       assert home["type"] == "home"
     end
 
@@ -941,8 +972,8 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
         user_fixture(
           organization: organization,
           emails: [
-            %{"value" => "work@example.com", "type" => "work", "primary" => true},
-            %{"value" => "home@example.com", "type" => "home"}
+            %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+            %{"value" => unique_email("home@example.com"), "type" => "home"}
           ]
         )
 
@@ -956,14 +987,14 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
 
       assert conn.status == 200
       values = json_response(conn, 200)["emails"] |> Enum.map(& &1["value"])
-      assert values == ["work@example.com"]
+      assert values == [unique_email("work@example.com")]
     end
 
     test "ignores remove of a non-matching email selector", %{
       conn: conn,
       organization: organization
     } do
-      user = user_fixture(organization: organization, email: "work@example.com")
+      user = user_fixture(organization: organization, email: unique_email("work@example.com"))
 
       params = %{
         "Operations" => [%{"op" => "remove", "path" => ~s(emails[type eq "other"])}]
@@ -976,7 +1007,7 @@ defmodule AuthifyWeb.SCIM.UsersControllerTest do
     end
 
     test "rejects removing the only email", %{conn: conn, organization: organization} do
-      user = user_fixture(organization: organization, email: "work@example.com")
+      user = user_fixture(organization: organization, email: unique_email("work@example.com"))
 
       params = %{
         "Operations" => [%{"op" => "remove", "path" => ~s(emails[type eq "work"])}]

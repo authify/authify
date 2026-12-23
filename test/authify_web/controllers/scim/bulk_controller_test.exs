@@ -27,7 +27,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "path" => "/Users",
             "bulkId" => "user1",
             "data" => %{
-              "userName" => "alice@example.com",
+              "userName" => unique_email("alice@example.com"),
               "name" => %{"givenName" => "Alice", "familyName" => "Smith"},
               "active" => true
             }
@@ -37,7 +37,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "path" => "/Users",
             "bulkId" => "user2",
             "data" => %{
-              "userName" => "bob@example.com",
+              "userName" => unique_email("bob@example.com"),
               "name" => %{"givenName" => "Bob", "familyName" => "Jones"},
               "active" => true
             }
@@ -104,7 +104,8 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
       organization: organization
     } do
       # Create a user first
-      existing_user = user_fixture(organization: organization, email: "existing@example.com")
+      existing_user =
+        user_fixture(organization: organization, email: unique_email("existing@example.com"))
 
       bulk_request = %{
         "schemas" => ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
@@ -114,7 +115,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "path" => "/Users",
             "bulkId" => "newuser",
             "data" => %{
-              "userName" => "new@example.com",
+              "userName" => unique_email("new@example.com"),
               "active" => true
             }
           },
@@ -122,7 +123,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "method" => "PUT",
             "path" => "/Users/#{existing_user.id}",
             "data" => %{
-              "userName" => "updated@example.com",
+              "userName" => unique_email("updated@example.com"),
               "active" => true
             }
           },
@@ -148,7 +149,8 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
       conn: conn,
       organization: organization
     } do
-      existing_user = user_fixture(organization: organization, email: "before@example.com")
+      existing_user =
+        user_fixture(organization: organization, email: unique_email("before@example.com"))
 
       bulk_request = %{
         "schemas" => ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
@@ -157,8 +159,8 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "method" => "PUT",
             "path" => "/Users/#{existing_user.id}",
             "data" => %{
-              "userName" => "after@example.com",
-              "emails" => [%{"value" => "after@example.com", "primary" => true}]
+              "userName" => unique_email("after@example.com"),
+              "emails" => [%{"value" => unique_email("after@example.com"), "primary" => true}]
             }
           }
         ]
@@ -171,7 +173,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
       assert Enum.at(response["Operations"], 0)["status"] == "200"
 
       updated_user = Authify.Repo.preload(Authify.Accounts.get_user(existing_user.id), :emails)
-      assert Enum.map(updated_user.emails, & &1.value) == ["after@example.com"]
+      assert Enum.map(updated_user.emails, & &1.value) == [unique_email("after@example.com")]
     end
 
     test "supports bulkId references in paths", %{conn: conn, organization: organization} do
@@ -220,13 +222,13 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "method" => "POST",
             "path" => "/Users",
             "bulkId" => "user2",
-            "data" => %{"userName" => "valid@example.com"}
+            "data" => %{"userName" => unique_email("valid@example.com")}
           },
           %{
             "method" => "POST",
             "path" => "/Users",
             "bulkId" => "user3",
-            "data" => %{"userName" => "another@example.com"}
+            "data" => %{"userName" => unique_email("another@example.com")}
           }
         ]
       }
@@ -265,7 +267,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
             "method" => "POST",
             "path" => "/Users",
             # Should succeed
-            "data" => %{"userName" => "valid@example.com"}
+            "data" => %{"userName" => unique_email("valid@example.com")}
           }
         ]
       }
@@ -314,7 +316,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
           %{
             "method" => "POST",
             "path" => "/Users",
-            "data" => %{"userName" => "user#{i}@example.com"}
+            "data" => %{"userName" => unique_email("user#{i}@example.com")}
           }
         end)
 
@@ -377,7 +379,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
     test "enforces multi-tenant isolation", %{conn: conn} do
       # Create a user in a different organization
       other_org = organization_fixture()
-      other_user = user_fixture(organization: other_org, email: "other@example.com")
+      other_user = user_fixture(organization: other_org, email: unique_email("other@example.com"))
 
       bulk_request = %{
         "schemas" => ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
@@ -592,8 +594,8 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
       {:ok, group} =
         Authify.Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
-      user1 = user_fixture(organization: organization, email: "user1@example.com")
-      user2 = user_fixture(organization: organization, email: "user2@example.com")
+      user1 = user_fixture(organization: organization, email: unique_email("user1@example.com"))
+      user2 = user_fixture(organization: organization, email: unique_email("user2@example.com"))
 
       bulk_request = %{
         "schemas" => ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
@@ -637,7 +639,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
       {:ok, group} =
         Authify.Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
-      user = user_fixture(organization: organization, email: "user@example.com")
+      user = user_fixture(organization: organization, email: unique_email("user@example.com"))
       {:ok, _} = Authify.Groups.add_user_to_group(user, group)
 
       bulk_request = %{
@@ -685,7 +687,7 @@ defmodule AuthifyWeb.SCIM.BulkControllerTest do
           %{
             "method" => "POST",
             "path" => "/Users",
-            "data" => %{"userName" => "newuser@example.com"}
+            "data" => %{"userName" => unique_email("newuser@example.com")}
           },
           %{
             "method" => "PATCH",
