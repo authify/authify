@@ -22,6 +22,12 @@ after_connect_fn =
 # "could not checkout the connection" flakes.
 pool_size = System.schedulers_online() * 2 + 10
 
+# Preloader tasks spawned by async tests can briefly outnumber the pool. Give
+# queued checkouts enough time to wait instead of dropping requests at
+# DBConnection's tight default ownership timeout (queue_target * 2).
+queue_target = 1_000
+queue_interval = 5_000
+
 if System.get_env("CI_MODE") do
   config :authify, Authify.Repo,
     username: "authifytest",
@@ -30,6 +36,8 @@ if System.get_env("CI_MODE") do
     database: "authify_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: pool_size,
+    queue_target: queue_target,
+    queue_interval: queue_interval,
     after_connect: after_connect_fn
 else
   config :authify, Authify.Repo,
@@ -39,6 +47,8 @@ else
     database: "authify_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: pool_size,
+    queue_target: queue_target,
+    queue_interval: queue_interval,
     after_connect: after_connect_fn
 end
 
