@@ -375,6 +375,33 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
              } = json_response(conn, 403)
     end
 
+    test "rejects a non-administrator holding the invitations:write scope", %{
+      conn: conn,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitations are an administrative action: the web application
+      # restricts them to organization administrators, so the Management
+      # API requires an administrator actor in addition to the scope.
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      invitation_attrs = %{
+        "invitation" => %{
+          "email" => unique_user_email(),
+          "role" => "user"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/invitations", invitation_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
     test "returns error for missing invitation parameters", %{
       conn: conn,
       organization: organization

@@ -387,48 +387,46 @@ defmodule AuthifyWeb.API.CertificatesController do
   GET /{org_slug}/api/certificates/:id/download/:type
 
   Download certificate or private key.
-  Requires certificates:read scope.
+  Requires certificates:read scope; the private key additionally requires
+  an administrator actor (mirroring the web application's admin-only rules).
   """
   def download(conn, %{"id" => id, "type" => type}) when type in ["certificate", "private_key"] do
-    case ensure_scope(conn, "certificates:read") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:read"),
+         :ok <- ensure_key_access(conn, type) do
+      organization = conn.assigns.current_organization
 
-        # Public certificate PEM must remain accessible even for soft-deleted certs
-        # (needed for offline verification of signed audit log events)
-        include_deleted = type == "certificate"
+      # Public certificate PEM must remain accessible even for soft-deleted certs
+      # (needed for offline verification of signed audit log events)
+      include_deleted = type == "certificate"
 
-        try do
-          certificate =
-            Certificates.get_certificate!(id, organization, include_deleted: include_deleted)
+      try do
+        certificate =
+          Certificates.get_certificate!(id, organization, include_deleted: include_deleted)
 
-          {content, filename} =
-            case type do
-              "certificate" ->
-                {certificate.certificate,
-                 "#{sanitize_filename(certificate.name)}_certificate.pem"}
+        {content, filename} =
+          case type do
+            "certificate" ->
+              {certificate.certificate, "#{sanitize_filename(certificate.name)}_certificate.pem"}
 
-              "private_key" ->
-                {certificate.private_key,
-                 "#{sanitize_filename(certificate.name)}_private_key.pem"}
-            end
+            "private_key" ->
+              {certificate.private_key, "#{sanitize_filename(certificate.name)}_private_key.pem"}
+          end
 
-          conn
-          |> put_resp_content_type("application/x-pem-file")
-          |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
-          |> send_resp(200, content)
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
-            )
-        end
-
-      {:error, response} ->
-        response
+        conn
+        |> put_resp_content_type("application/x-pem-file")
+        |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
+        |> send_resp(200, content)
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
@@ -440,6 +438,15 @@ defmodule AuthifyWeb.API.CertificatesController do
       "Invalid download type: #{type}. Must be 'certificate' or 'private_key'"
     )
   end
+
+  # The signing private key is sensitive: only administrator actors may
+  # download it. The public certificate PEM remains readable by any caller
+  # holding the certificates:read scope (offline verification).
+  defp ensure_key_access(conn, "private_key") do
+    ensure_admin_actor(conn, "Only organization administrators may download private keys")
+  end
+
+  defp ensure_key_access(_conn, "certificate"), do: :ok
 
   defp maybe_log_activation_change(conn, original, updated, params, opts) do
     if updated.is_active != original.is_active do

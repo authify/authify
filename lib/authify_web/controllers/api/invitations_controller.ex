@@ -103,66 +103,69 @@ defmodule AuthifyWeb.API.InvitationsController do
 
   Creates and sends a new invitation.
   """
+  # Invitations are an administrative action (the web application restricts
+  # them to organization administrators), so the caller must be an
+  # administrator actor in addition to holding the invitations:write scope.
   def create(conn, %{"invitation" => invitation_params}) do
-    case ensure_scope(conn, "invitations:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
-        current_user = conn.assigns.current_user
+    with :ok <- ensure_scope(conn, "invitations:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may create invitations") do
+      organization = conn.assigns.current_organization
+      current_user = conn.assigns.current_user
 
-        if Configurations.allow_invitations?(organization) do
-          invitation_params_with_org =
-            invitation_params
-            |> Map.put("organization_id", organization.id)
+      if Configurations.allow_invitations?(organization) do
+        invitation_params_with_org =
+          invitation_params
+          |> Map.put("organization_id", organization.id)
 
-          case Invitations.create_invitation_and_send_email(
-                 invitation_params_with_org,
-                 current_user
-               ) do
-            {:ok, invitation} ->
-              AuditHelper.log_invitation_sent(conn, invitation,
-                extra_metadata: %{"source" => "api"}
-              )
+        case Invitations.create_invitation_and_send_email(
+               invitation_params_with_org,
+               current_user
+             ) do
+          {:ok, invitation} ->
+            AuditHelper.log_invitation_sent(conn, invitation,
+              extra_metadata: %{"source" => "api"}
+            )
 
-              render_api_response(conn, invitation,
-                resource_type: "invitation",
-                exclude: [:token],
-                status: :created
-              )
+            render_api_response(conn, invitation,
+              resource_type: "invitation",
+              exclude: [:token],
+              status: :created
+            )
 
-            {:error, %Ecto.Changeset{} = changeset} ->
-              AuditHelper.log_invitation_send_failure(conn, changeset,
-                invitation_changeset: changeset,
-                extra_metadata: %{"source" => "api"}
-              )
+          {:error, %Ecto.Changeset{} = changeset} ->
+            AuditHelper.log_invitation_send_failure(conn, changeset,
+              invitation_changeset: changeset,
+              extra_metadata: %{"source" => "api"}
+            )
 
-              render_validation_errors(conn, changeset)
-          end
-        else
-          render_error_response(
-            conn,
-            :forbidden,
-            "invitations_disabled",
-            "Invitations are not enabled for this organization"
-          )
+            render_validation_errors(conn, changeset)
         end
-
-      {:error, response} ->
-        response
+      else
+        render_error_response(
+          conn,
+          :forbidden,
+          "invitations_disabled",
+          "Invitations are not enabled for this organization"
+        )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
   def create(conn, _params) do
-    case ensure_scope(conn, "invitations:write") do
-      :ok ->
-        render_error_response(
-          conn,
-          :bad_request,
-          "invalid_request",
-          "Request must include invitation parameters"
-        )
-
-      {:error, response} ->
-        response
+    with :ok <- ensure_scope(conn, "invitations:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may create invitations") do
+      render_error_response(
+        conn,
+        :bad_request,
+        "invalid_request",
+        "Request must include invitation parameters"
+      )
+    else
+      {:error, response} -> response
     end
   end
 

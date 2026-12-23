@@ -140,7 +140,7 @@ defmodule AuthifyWeb.SCIM.PatchOperations do
   end
 
   defp apply_user_scalar(user, "active", value, _path) do
-    case coerce_boolean(value) do
+    case Provisioning.coerce_boolean(value) do
       {:ok, active} -> Provisioning.update_user_scim(user, %{active: active})
       {:error, reason} -> {:error, reason}
     end
@@ -384,23 +384,6 @@ defmodule AuthifyWeb.SCIM.PatchOperations do
   end
 
   defp normalize_email_value(value), do: value
-
-  defp coerce_boolean(true), do: {:ok, true}
-  defp coerce_boolean(false), do: {:ok, false}
-  defp coerce_boolean(1), do: {:ok, true}
-  defp coerce_boolean(0), do: {:ok, false}
-
-  defp coerce_boolean(value) when is_binary(value) do
-    case value |> String.trim() |> String.downcase() do
-      "true" -> {:ok, true}
-      "false" -> {:ok, false}
-      "1" -> {:ok, true}
-      "0" -> {:ok, false}
-      _ -> {:error, "Invalid boolean value for active: #{inspect(value)}"}
-    end
-  end
-
-  defp coerce_boolean(value), do: {:error, "Invalid boolean value for active: #{inspect(value)}"}
 
   defp normalize_op(op) when is_binary(op) do
     case String.downcase(op) do

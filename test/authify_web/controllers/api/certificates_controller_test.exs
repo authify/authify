@@ -571,6 +571,46 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
              ]
     end
 
+    test "rejects a non-administrator downloading the private key", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # The signing private key is sensitive: downloading it requires an
+      # administrator actor, mirroring the web application's admin-only
+      # certificate management rules.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> get("/#{organization.slug}/api/certificates/#{certificate.id}/download/private_key")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "allows a non-administrator to download the public certificate", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # The public certificate PEM stays readable by any caller holding the
+      # scope (offline verification of signed events); only the private key
+      # is restricted to administrators.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+        |> get("/#{organization.slug}/api/certificates/#{certificate.id}/download/certificate")
+
+      assert response(conn, 200)
+    end
+
     test "returns error for invalid download type", %{
       conn: conn,
       certificate1: certificate,

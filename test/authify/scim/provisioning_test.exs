@@ -337,6 +337,77 @@ defmodule Authify.SCIM.ProvisioningTest do
     end
   end
 
+  describe "coerce_boolean/1" do
+    test "accepts the tolerated JSON representations" do
+      for value <- [true, false, 1, 0, "true", "false", "1", "0", "TRUE", " False ", "1 "] do
+        assert {:ok, boolean} = Provisioning.coerce_boolean(value)
+        assert is_boolean(boolean)
+      end
+
+      assert {:ok, true} = Provisioning.coerce_boolean("true")
+      assert {:ok, false} = Provisioning.coerce_boolean("false")
+      assert {:ok, true} = Provisioning.coerce_boolean(1)
+      assert {:ok, false} = Provisioning.coerce_boolean(0)
+    end
+
+    test "rejects non-boolean values with an error" do
+      for value <- ["maybe", "yes", nil, %{}, [true]] do
+        assert {:error, reason} = Provisioning.coerce_boolean(value)
+        assert reason =~ "Invalid boolean value"
+      end
+    end
+  end
+
+  describe "privileged active attribute on create/update" do
+    setup do
+      organization = organization_fixture()
+      %{organization: organization}
+    end
+
+    test "create coerces string active values", %{organization: organization} do
+      assert {:ok, user} =
+               Provisioning.create_user_scim(
+                 scim_user_attrs(%{active: "false"}),
+                 organization.id
+               )
+
+      assert user.active == false
+    end
+
+    test "create rejects invalid active values with a changeset error", %{
+      organization: organization
+    } do
+      assert {:error, changeset} =
+               Provisioning.create_user_scim(
+                 scim_user_attrs(%{active: "maybe"}),
+                 organization.id
+               )
+
+      assert errors_on(changeset)[:active]
+    end
+
+    test "update coerces string active values", %{organization: organization} do
+      {:ok, user} =
+        Provisioning.create_user_scim(scim_user_attrs(%{active: true}), organization.id)
+
+      assert {:ok, updated} = Provisioning.update_user_scim(user, %{active: "false"})
+      assert updated.active == false
+
+      assert {:ok, reactivated} = Provisioning.update_user_scim(updated, %{active: "true"})
+      assert reactivated.active == true
+    end
+
+    test "update rejects invalid active values with a changeset error", %{
+      organization: organization
+    } do
+      {:ok, user} =
+        Provisioning.create_user_scim(scim_user_attrs(%{active: true}), organization.id)
+
+      assert {:error, changeset} = Provisioning.update_user_scim(user, %{active: "maybe"})
+      assert errors_on(changeset)[:active]
+    end
+  end
+
   defp scim_user_attrs(overrides) do
     email = Map.get(overrides, :email, unique_user_email())
 
