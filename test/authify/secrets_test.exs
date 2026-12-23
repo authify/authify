@@ -23,10 +23,12 @@ defmodule Authify.SecretsTest do
   setup do
     guardian = System.get_env("GUARDIAN_SECRET_KEY")
     secret_key_base = System.get_env("SECRET_KEY_BASE")
+    database_url = System.get_env("DATABASE_URL")
 
     on_exit(fn ->
       restore_env("GUARDIAN_SECRET_KEY", guardian)
       restore_env("SECRET_KEY_BASE", secret_key_base)
+      restore_env("DATABASE_URL", database_url)
     end)
 
     :ok
@@ -34,6 +36,11 @@ defmodule Authify.SecretsTest do
 
   defp restore_env(key, nil), do: System.delete_env(key)
   defp restore_env(key, value), do: System.put_env(key, value)
+
+  # Evaluates config/runtime.exs the way a production release boot does.
+  defp read_prod_runtime_config do
+    Config.Reader.read!(Path.expand("../../config/runtime.exs", __DIR__), env: :prod)
+  end
 
   describe "guardian_secret_key/1 in production" do
     test "uses GUARDIAN_SECRET_KEY when set" do
@@ -97,6 +104,7 @@ defmodule Authify.SecretsTest do
             "USE_MIX_PHX_GEN_SECRET_TO_GENERATE_A_SECURE_KEY",
             "YOUR-SECRET-KEY-HERE-PLEASE-CHANGE-IN-PRODUCTION",
             "AUTHIFY-LOCAL-DEV-ONLY-GUARDIAN-KEY-NOT-FOR-PRODUCTION",
+            "dev_encryption_password_change_in_production",
             " use_mix_phx_gen_secret_to_generate_a_secure_key "
           ] do
         System.put_env("GUARDIAN_SECRET_KEY", placeholder)
@@ -190,6 +198,61 @@ defmodule Authify.SecretsTest do
         assert_raise RuntimeError, ~r/SECRET_KEY_BASE.*placeholder/s, fn ->
           Secrets.reject_public_placeholder!(placeholder, "SECRET_KEY_BASE")
         end
+      end
+    end
+  end
+
+  describe "production runtime configuration (config/runtime.exs)" do
+    setup do
+      # The prod block requires DATABASE_URL before it reaches the secret
+      # checks; a dummy value keeps the tests focused on secrets.
+      System.put_env("DATABASE_URL", "ecto://user:pass@localhost/authify")
+      :ok
+    end
+
+    test "resolves the Guardian secret from GUARDIAN_SECRET_KEY" do
+      System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      config = read_prod_runtime_config()
+
+      assert config[:authify][Authify.Guardian][:secret_key] == "real-guardian-secret"
+      assert config[:authify][AuthifyWeb.Endpoint][:secret_key_base] == "real-phoenix-secret"
+    end
+
+    test "falls back to SECRET_KEY_BASE for the Guardian secret" do
+      System.delete_env("GUARDIAN_SECRET_KEY")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      config = read_prod_runtime_config()
+
+      assert config[:authify][Authify.Guardian][:secret_key] == "real-phoenix-secret"
+    end
+
+    test "refuses to boot when no Guardian secret is available" do
+      System.delete_env("GUARDIAN_SECRET_KEY")
+      System.delete_env("SECRET_KEY_BASE")
+
+      assert_raise RuntimeError, ~r/GUARDIAN_SECRET_KEY.*SECRET_KEY_BASE/s, fn ->
+        read_prod_runtime_config()
+      end
+    end
+
+    test "refuses to boot on a placeholder SECRET_KEY_BASE" do
+      System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
+      System.put_env("SECRET_KEY_BASE", "CHANGE_ME_use_mix_phx_gen_secret")
+
+      assert_raise RuntimeError, ~r/placeholder/i, fn ->
+        read_prod_runtime_config()
+      end
+    end
+
+    test "refuses to boot on a blank SECRET_KEY_BASE" do
+      System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
+      System.put_env("SECRET_KEY_BASE", "   ")
+
+      assert_raise RuntimeError, ~r/SECRET_KEY_BASE is missing or blank/, fn ->
+        read_prod_runtime_config()
       end
     end
   end

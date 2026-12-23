@@ -114,13 +114,19 @@ if config_env() == :prod do
   # A default value is used in config/dev.exs and config/test.exs but you
   # want to use a different value for prod and you most likely don't want
   # to check this value into version control, so we use an environment
-  # variable instead.
+  # variable instead. Blank/whitespace-only values count as missing: a
+  # blank secret is public knowledge and Plug.Crypto will happily use it.
+  secret_key_base_env = System.get_env("SECRET_KEY_BASE")
+
   secret_key_base =
-    System.get_env("SECRET_KEY_BASE") ||
+    if is_binary(secret_key_base_env) and String.trim(secret_key_base_env) != "" do
+      secret_key_base_env
+    else
       raise """
-      environment variable SECRET_KEY_BASE is missing.
+      environment variable SECRET_KEY_BASE is missing or blank.
       You can generate one by calling: mix phx.gen.secret
       """
+    end
 
   # A publicly known SECRET_KEY_BASE would let anyone forge session cookies
   # (and it is the fallback for ENCRYPTION_PASSWORD), so production also

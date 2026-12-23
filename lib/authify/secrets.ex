@@ -9,12 +9,13 @@ defmodule Authify.Secrets do
   """
 
   # Literals that are public knowledge: the old compile-time fallback, the
-  # dev-only fallback key, and the example values shipped (commented out) in
-  # this repository's manifests. Compared case-insensitively and after
+  # dev-only fallback keys, and the example values shipped (commented out)
+  # in this repository's manifests. Compared case-insensitively and after
   # trimming; production must never accept them as secrets.
   @public_literals [
     "YOUR-SECRET-KEY-HERE-PLEASE-CHANGE-IN-PRODUCTION",
     "AUTHIFY-LOCAL-DEV-ONLY-GUARDIAN-KEY-NOT-FOR-PRODUCTION",
+    "DEV_ENCRYPTION_PASSWORD_CHANGE_IN_PRODUCTION",
     "USE_MIX_PHX_GEN_SECRET_TO_GENERATE_A_SECURE_KEY"
   ]
 
