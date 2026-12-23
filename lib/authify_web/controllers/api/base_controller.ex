@@ -9,11 +9,66 @@ defmodule AuthifyWeb.API.BaseController do
   import Plug.Conn
   import Phoenix.Controller
 
+  alias Authify.Accounts.User
+
   defmacro __using__(_opts) do
     quote do
       use AuthifyWeb, :controller
       import AuthifyWeb.API.BaseController
       alias AuthifyWeb.Controllers.Shared.ResourceHelpers
+    end
+  end
+
+  @doc """
+  Returns true when the caller is an organization administrator, a global
+  administrator, or an application (service account) credential.
+
+  Application credentials pass because an administrator granted them their
+  scopes when registering the application. User actors must be active
+  administrators of the current organization or active global administrators
+  (who administer every organization, mirroring the web application's rules).
+  """
+  def admin_actor?(conn) do
+    conn.assigns[:actor_type] == :application or
+      (match?(%User{}, conn.assigns[:current_user]) and
+         user_admin_actor?(conn.assigns[:current_user], conn.assigns.current_organization))
+  end
+
+  defp user_admin_actor?(%User{} = user, organization) do
+    User.admin?(user, organization.id) or global_admin?(user)
+  end
+
+  # The role/active guard keeps the lookup off for actors that cannot be
+  # global administrators; the organization association is preloaded because
+  # `User.global_admin?/1` inspects it.
+  defp global_admin?(%User{role: "admin", active: true, organization_id: organization_id} = user)
+       when is_integer(organization_id) do
+    user
+    |> Authify.Repo.preload(:organization)
+    |> User.global_admin?()
+  end
+
+  defp global_admin?(_), do: false
+
+  @doc """
+  Ensures the caller is an organization administrator (see `admin_actor?/1`).
+
+  Returns `:ok` or `{:error, response}` with a 403 the caller can return.
+  """
+  def ensure_admin_actor(
+        conn,
+        message \\ "Only organization administrators may perform this action"
+      ) do
+    if admin_actor?(conn) do
+      :ok
+    else
+      {:error,
+       render_error_response(
+         conn,
+         :forbidden,
+         "insufficient_permissions",
+         message
+       )}
     end
   end
 

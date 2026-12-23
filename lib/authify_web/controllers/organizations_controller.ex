@@ -165,26 +165,26 @@ defmodule AuthifyWeb.OrganizationsController do
       |> put_flash(:error, "Cannot delete the global organization.")
       |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/organizations")
       |> halt()
-    end
+    else
+      case Accounts.delete_organization(target_organization) do
+        {:ok, _organization} ->
+          # Log organization deletion
+          log_organization_event(conn, :organization_deleted, target_organization, %{
+            slug: target_organization.slug
+          })
 
-    case Accounts.delete_organization(target_organization) do
-      {:ok, _organization} ->
-        # Log organization deletion
-        log_organization_event(conn, :organization_deleted, target_organization, %{
-          slug: target_organization.slug
-        })
+          conn
+          |> put_flash(:info, "Organization '#{target_organization.name}' deleted successfully.")
+          |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/organizations")
 
-        conn
-        |> put_flash(:info, "Organization '#{target_organization.name}' deleted successfully.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/organizations")
-
-      {:error, _changeset} ->
-        conn
-        |> put_flash(:error, "Could not delete organization. It may have active users.")
-        |> redirect(
-          to:
-            ~p"/#{conn.assigns.current_organization.slug}/organizations/#{target_organization.id}"
-        )
+        {:error, _changeset} ->
+          conn
+          |> put_flash(:error, "Could not delete organization. It may have active users.")
+          |> redirect(
+            to:
+              ~p"/#{conn.assigns.current_organization.slug}/organizations/#{target_organization.id}"
+          )
+      end
     end
   end
 
@@ -214,23 +214,23 @@ defmodule AuthifyWeb.OrganizationsController do
         to: ~p"/#{conn.assigns.current_organization.slug}/organizations/#{target_organization.id}"
       )
       |> halt()
-    end
+    else
+      case Accounts.update_organization(target_organization, %{"active" => false}) do
+        {:ok, organization} ->
+          conn
+          |> put_flash(:info, "Organization '#{organization.name}' disabled.")
+          |> redirect(
+            to: ~p"/#{conn.assigns.current_organization.slug}/organizations/#{organization.id}"
+          )
 
-    case Accounts.update_organization(target_organization, %{"active" => false}) do
-      {:ok, organization} ->
-        conn
-        |> put_flash(:info, "Organization '#{organization.name}' disabled.")
-        |> redirect(
-          to: ~p"/#{conn.assigns.current_organization.slug}/organizations/#{organization.id}"
-        )
-
-      {:error, _changeset} ->
-        conn
-        |> put_flash(:error, "Could not disable organization.")
-        |> redirect(
-          to:
-            ~p"/#{conn.assigns.current_organization.slug}/organizations/#{target_organization.id}"
-        )
+        {:error, _changeset} ->
+          conn
+          |> put_flash(:error, "Could not disable organization.")
+          |> redirect(
+            to:
+              ~p"/#{conn.assigns.current_organization.slug}/organizations/#{target_organization.id}"
+          )
+      end
     end
   end
 

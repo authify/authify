@@ -142,8 +142,16 @@ defmodule Authify.Certificates do
 
   @doc """
   Updates a certificate.
+
+  Organization placement is immutable after creation: a certificate belongs
+  to the organization it was created in. Any `organization_id` in the update
+  attributes is stripped so a request cannot move a certificate across
+  organizations (which would also let a caller deactivate another
+  organization's certificate).
   """
   def update_certificate(certificate, attrs) do
+    attrs = drop_organization_id(attrs)
+
     changeset =
       certificate
       |> Certificate.changeset(attrs)
@@ -157,6 +165,16 @@ defmodule Authify.Certificates do
 
     Repo.update(changeset)
   end
+
+  # Removes the organization placement from update attributes under either
+  # key form (string from JSON params, atom from internal callers).
+  defp drop_organization_id(attrs) when is_map(attrs) do
+    attrs
+    |> Map.delete("organization_id")
+    |> Map.delete(:organization_id)
+  end
+
+  defp drop_organization_id(attrs), do: attrs
 
   @doc """
   Deletes a certificate.

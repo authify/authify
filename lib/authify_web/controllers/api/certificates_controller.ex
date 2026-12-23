@@ -83,33 +83,35 @@ defmodule AuthifyWeb.API.CertificatesController do
   POST /{org_slug}/api/certificates
 
   Create a new certificate in the current organization.
-  Requires certificates:write scope.
+  Requires certificates:write scope and an administrator actor: the
+  changeset accepts caller-supplied private keys, certificate material,
+  and organization placement, so creation is an administrative action.
   """
   def create(conn, %{"certificate" => certificate_params}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
-        is_generated = certificate_params["generate_new"] == "true"
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may create certificates") do
+      organization = conn.assigns.current_organization
+      is_generated = certificate_params["generate_new"] == "true"
 
-        create_certificate_for_org(conn, organization, certificate_params, is_generated)
-
-      {:error, response} ->
-        response
+      create_certificate_for_org(conn, organization, certificate_params, is_generated)
+    else
+      {:error, response} -> response
     end
   end
 
   def create(conn, _params) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        render_error_response(
-          conn,
-          :bad_request,
-          "invalid_request",
-          "Request must include certificate parameters"
-        )
-
-      {:error, response} ->
-        response
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may create certificates") do
+      render_error_response(
+        conn,
+        :bad_request,
+        "invalid_request",
+        "Request must include certificate parameters"
+      )
+    else
+      {:error, response} -> response
     end
   end
 
@@ -166,65 +168,67 @@ defmodule AuthifyWeb.API.CertificatesController do
   PUT /{org_slug}/api/certificates/:id
 
   Update a certificate.
-  Requires certificates:write scope.
+  Requires certificates:write scope and an administrator actor: the
+  changeset accepts caller-supplied private keys, certificate material,
+  and organization placement.
   """
   def update(conn, %{"id" => id, "certificate" => certificate_params}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may update certificates") do
+      organization = conn.assigns.current_organization
 
-        try do
-          certificate = Certificates.get_certificate!(id, organization)
+      try do
+        certificate = Certificates.get_certificate!(id, organization)
 
-          case Certificates.update_certificate(certificate, certificate_params) do
-            {:ok, updated_certificate} ->
-              maybe_log_activation_change(
-                conn,
-                certificate,
-                updated_certificate,
-                certificate_params,
-                source: "api"
-              )
-
-              render_api_response(conn, updated_certificate,
-                resource_type: "certificate",
-                exclude: [:private_key]
-              )
-
-            {:error, %Ecto.Changeset{} = changeset} ->
-              maybe_log_activation_failure(conn, certificate, certificate_params, changeset,
-                source: "api"
-              )
-
-              render_validation_errors(conn, changeset)
-          end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
+        case Certificates.update_certificate(certificate, certificate_params) do
+          {:ok, updated_certificate} ->
+            maybe_log_activation_change(
               conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
+              certificate,
+              updated_certificate,
+              certificate_params,
+              source: "api"
             )
-        end
 
-      {:error, response} ->
-        response
+            render_api_response(conn, updated_certificate,
+              resource_type: "certificate",
+              exclude: [:private_key]
+            )
+
+          {:error, %Ecto.Changeset{} = changeset} ->
+            maybe_log_activation_failure(conn, certificate, certificate_params, changeset,
+              source: "api"
+            )
+
+            render_validation_errors(conn, changeset)
+        end
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
   def update(conn, %{"id" => _id}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        render_error_response(
-          conn,
-          :bad_request,
-          "invalid_request",
-          "Request must include certificate parameters"
-        )
-
-      {:error, response} ->
-        response
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may update certificates") do
+      render_error_response(
+        conn,
+        :bad_request,
+        "invalid_request",
+        "Request must include certificate parameters"
+      )
+    else
+      {:error, response} -> response
     end
   end
 
@@ -232,47 +236,47 @@ defmodule AuthifyWeb.API.CertificatesController do
   DELETE /{org_slug}/api/certificates/:id
 
   Delete a certificate from the organization.
-  Requires certificates:write scope.
+  Requires certificates:write scope and an administrator actor.
   """
   def delete(conn, %{"id" => id}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may delete certificates") do
+      organization = conn.assigns.current_organization
 
-        try do
-          certificate = Certificates.get_certificate!(id, organization)
+      try do
+        certificate = Certificates.get_certificate!(id, organization)
 
-          case Certificates.delete_certificate(certificate) do
-            {:ok, _deleted_certificate} ->
-              AuditHelper.log_certificate_event(conn, :certificate_deleted, certificate,
-                extra_metadata: %{source: "api"}
-              )
-
-              conn |> put_status(:no_content) |> json(%{})
-
-            {:error, %Ecto.Changeset{} = changeset} ->
-              AuditHelper.log_certificate_failure(
-                conn,
-                :certificate_deleted,
-                AuditHelper.changeset_errors(changeset),
-                certificate: certificate,
-                extra_metadata: %{source: "api"}
-              )
-
-              render_validation_errors(conn, changeset)
-          end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
+        case Certificates.delete_certificate(certificate) do
+          {:ok, _deleted_certificate} ->
+            AuditHelper.log_certificate_event(conn, :certificate_deleted, certificate,
+              extra_metadata: %{source: "api"}
             )
-        end
 
-      {:error, response} ->
-        response
+            conn |> put_status(:no_content) |> json(%{})
+
+          {:error, %Ecto.Changeset{} = changeset} ->
+            AuditHelper.log_certificate_failure(
+              conn,
+              :certificate_deleted,
+              AuditHelper.changeset_errors(changeset),
+              certificate: certificate,
+              extra_metadata: %{source: "api"}
+            )
+
+            render_validation_errors(conn, changeset)
+        end
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
@@ -280,51 +284,51 @@ defmodule AuthifyWeb.API.CertificatesController do
   PATCH /{org_slug}/api/certificates/:id/activate
 
   Activate a certificate.
-  Requires certificates:write scope.
+  Requires certificates:write scope and an administrator actor.
   """
   def activate(conn, %{"id" => id}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(conn, "Only organization administrators may activate certificates") do
+      organization = conn.assigns.current_organization
 
-        try do
-          certificate = Certificates.get_certificate!(id, organization)
+      try do
+        certificate = Certificates.get_certificate!(id, organization)
 
-          case Certificates.update_certificate(certificate, %{"is_active" => true}) do
-            {:ok, updated_certificate} ->
-              AuditHelper.log_certificate_event(conn, :certificate_activated, updated_certificate,
-                previous_state: %{"is_active" => certificate.is_active},
-                extra_metadata: %{source: "api"}
-              )
-
-              render_api_response(conn, updated_certificate,
-                resource_type: "certificate",
-                exclude: [:private_key]
-              )
-
-            {:error, %Ecto.Changeset{} = changeset} ->
-              AuditHelper.log_certificate_failure(
-                conn,
-                :certificate_activated,
-                AuditHelper.changeset_errors(changeset),
-                certificate: certificate,
-                extra_metadata: %{source: "api"}
-              )
-
-              render_validation_errors(conn, changeset)
-          end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
+        case Certificates.update_certificate(certificate, %{"is_active" => true}) do
+          {:ok, updated_certificate} ->
+            AuditHelper.log_certificate_event(conn, :certificate_activated, updated_certificate,
+              previous_state: %{"is_active" => certificate.is_active},
+              extra_metadata: %{source: "api"}
             )
-        end
 
-      {:error, response} ->
-        response
+            render_api_response(conn, updated_certificate,
+              resource_type: "certificate",
+              exclude: [:private_key]
+            )
+
+          {:error, %Ecto.Changeset{} = changeset} ->
+            AuditHelper.log_certificate_failure(
+              conn,
+              :certificate_activated,
+              AuditHelper.changeset_errors(changeset),
+              certificate: certificate,
+              extra_metadata: %{source: "api"}
+            )
+
+            render_validation_errors(conn, changeset)
+        end
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
@@ -332,54 +336,57 @@ defmodule AuthifyWeb.API.CertificatesController do
   PATCH /{org_slug}/api/certificates/:id/deactivate
 
   Deactivate a certificate.
-  Requires certificates:write scope.
+  Requires certificates:write scope and an administrator actor.
   """
   def deactivate(conn, %{"id" => id}) do
-    case ensure_scope(conn, "certificates:write") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:write"),
+         :ok <-
+           ensure_admin_actor(
+             conn,
+             "Only organization administrators may deactivate certificates"
+           ) do
+      organization = conn.assigns.current_organization
 
-        try do
-          certificate = Certificates.get_certificate!(id, organization)
+      try do
+        certificate = Certificates.get_certificate!(id, organization)
 
-          case Certificates.update_certificate(certificate, %{"is_active" => false}) do
-            {:ok, updated_certificate} ->
-              AuditHelper.log_certificate_event(
-                conn,
-                :certificate_deactivated,
-                updated_certificate,
-                previous_state: %{"is_active" => certificate.is_active},
-                extra_metadata: %{source: "api"}
-              )
-
-              render_api_response(conn, updated_certificate,
-                resource_type: "certificate",
-                exclude: [:private_key]
-              )
-
-            {:error, %Ecto.Changeset{} = changeset} ->
-              AuditHelper.log_certificate_failure(
-                conn,
-                :certificate_deactivated,
-                AuditHelper.changeset_errors(changeset),
-                certificate: certificate,
-                extra_metadata: %{source: "api"}
-              )
-
-              render_validation_errors(conn, changeset)
-          end
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
+        case Certificates.update_certificate(certificate, %{"is_active" => false}) do
+          {:ok, updated_certificate} ->
+            AuditHelper.log_certificate_event(
               conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
+              :certificate_deactivated,
+              updated_certificate,
+              previous_state: %{"is_active" => certificate.is_active},
+              extra_metadata: %{source: "api"}
             )
-        end
 
-      {:error, response} ->
-        response
+            render_api_response(conn, updated_certificate,
+              resource_type: "certificate",
+              exclude: [:private_key]
+            )
+
+          {:error, %Ecto.Changeset{} = changeset} ->
+            AuditHelper.log_certificate_failure(
+              conn,
+              :certificate_deactivated,
+              AuditHelper.changeset_errors(changeset),
+              certificate: certificate,
+              extra_metadata: %{source: "api"}
+            )
+
+            render_validation_errors(conn, changeset)
+        end
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
@@ -387,48 +394,46 @@ defmodule AuthifyWeb.API.CertificatesController do
   GET /{org_slug}/api/certificates/:id/download/:type
 
   Download certificate or private key.
-  Requires certificates:read scope.
+  Requires certificates:read scope; the private key additionally requires
+  an administrator actor (mirroring the web application's admin-only rules).
   """
   def download(conn, %{"id" => id, "type" => type}) when type in ["certificate", "private_key"] do
-    case ensure_scope(conn, "certificates:read") do
-      :ok ->
-        organization = conn.assigns.current_organization
+    with :ok <- ensure_scope(conn, "certificates:read"),
+         :ok <- ensure_key_access(conn, type) do
+      organization = conn.assigns.current_organization
 
-        # Public certificate PEM must remain accessible even for soft-deleted certs
-        # (needed for offline verification of signed audit log events)
-        include_deleted = type == "certificate"
+      # Public certificate PEM must remain accessible even for soft-deleted certs
+      # (needed for offline verification of signed audit log events)
+      include_deleted = type == "certificate"
 
-        try do
-          certificate =
-            Certificates.get_certificate!(id, organization, include_deleted: include_deleted)
+      try do
+        certificate =
+          Certificates.get_certificate!(id, organization, include_deleted: include_deleted)
 
-          {content, filename} =
-            case type do
-              "certificate" ->
-                {certificate.certificate,
-                 "#{sanitize_filename(certificate.name)}_certificate.pem"}
+        {content, filename} =
+          case type do
+            "certificate" ->
+              {certificate.certificate, "#{sanitize_filename(certificate.name)}_certificate.pem"}
 
-              "private_key" ->
-                {certificate.private_key,
-                 "#{sanitize_filename(certificate.name)}_private_key.pem"}
-            end
+            "private_key" ->
+              {certificate.private_key, "#{sanitize_filename(certificate.name)}_private_key.pem"}
+          end
 
-          conn
-          |> put_resp_content_type("application/x-pem-file")
-          |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
-          |> send_resp(200, content)
-        rescue
-          Ecto.NoResultsError ->
-            render_error_response(
-              conn,
-              :not_found,
-              "resource_not_found",
-              "Certificate not found in organization"
-            )
-        end
-
-      {:error, response} ->
-        response
+        conn
+        |> put_resp_content_type("application/x-pem-file")
+        |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
+        |> send_resp(200, content)
+      rescue
+        Ecto.NoResultsError ->
+          render_error_response(
+            conn,
+            :not_found,
+            "resource_not_found",
+            "Certificate not found in organization"
+          )
+      end
+    else
+      {:error, response} -> response
     end
   end
 
@@ -440,6 +445,15 @@ defmodule AuthifyWeb.API.CertificatesController do
       "Invalid download type: #{type}. Must be 'certificate' or 'private_key'"
     )
   end
+
+  # The signing private key is sensitive: only administrator actors may
+  # download it. The public certificate PEM remains readable by any caller
+  # holding the certificates:read scope (offline verification).
+  defp ensure_key_access(conn, "private_key") do
+    ensure_admin_actor(conn, "Only organization administrators may download private keys")
+  end
+
+  defp ensure_key_access(_conn, "certificate"), do: :ok
 
   defp maybe_log_activation_change(conn, original, updated, params, opts) do
     if updated.is_active != original.is_active do

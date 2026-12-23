@@ -103,4 +103,105 @@ defmodule AuthifyWeb.OrganizationsControllerTest do
       :telemetry.detach(ref)
     end
   end
+
+  describe "global organization guards" do
+    test "cannot delete the global organization", %{conn: conn, global_org: global_org} do
+      conn = delete(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}")
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Cannot delete the global"
+
+      # The global organization still exists
+      assert Authify.Accounts.get_organization_by_slug("authify-global")
+    end
+
+    test "cannot disable the global organization", %{conn: conn, global_org: global_org} do
+      conn = patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}/disable")
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations/#{global_org.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Cannot disable the global"
+
+      # The global organization is still active
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
+    test "can disable a non-global organization", %{conn: conn} do
+      test_org = organization_fixture()
+
+      conn =
+        patch(
+          conn,
+          ~p"/#{conn.assigns.current_organization.slug}/organizations/#{test_org.id}/disable"
+        )
+
+      assert redirected_to(conn) ==
+               ~p"/#{conn.assigns.current_organization.slug}/organizations/#{test_org.id}"
+
+      refute Authify.Repo.reload!(test_org).active
+    end
+  end
+
+  describe "global organization update guards" do
+    test "generic update cannot disable the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{active: false}
+        )
+
+      # The guard rejects the change instead of applying it
+      assert html_response(conn, 200) =~ "cannot disable the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
+    test "generic update cannot disable the global organization with a nil status", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      # A nil status casts successfully and would deactivate the organization
+      # unless the guard rejects any status change that is not an explicit
+      # enable.
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{active: nil}
+        )
+
+      assert html_response(conn, 200) =~ "cannot disable the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
+    test "generic update cannot re-slug the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{slug: "hijacked-global"}
+        )
+
+      assert html_response(conn, 200) =~ "cannot change the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").id == global_org.id
+    end
+
+    test "generic update can still rename the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{name: "Authify Global Renamed"}
+        )
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations/#{global_org.id}"
+
+      updated_org = Authify.Accounts.get_organization_by_slug("authify-global")
+      assert updated_org.name == "Authify Global Renamed"
+      assert updated_org.active
+    end
+  end
 end

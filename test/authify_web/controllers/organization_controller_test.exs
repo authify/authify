@@ -68,6 +68,41 @@ defmodule AuthifyWeb.OrganizationControllerTest do
       assert Enum.any?(event_tasks, &(&1.params["user_id"] == user.id))
     end
 
+    test "ignores a requested account status for the new admin", %{conn: conn} do
+      # Account status is not part of the creation surface; a request-driven
+      # signup must not be able to create a pre-disabled admin.
+      slug = "status-org-#{System.unique_integer([:positive])}"
+
+      org_params = %{
+        "name" => "Status Organization",
+        "slug" => slug
+      }
+
+      user_params = %{
+        "first_name" => "Status",
+        "last_name" => "Probe",
+        "email" => "status-#{System.unique_integer([:positive])}@test.com",
+        "password" => "SecureP@ssw0rd!",
+        "password_confirmation" => "SecureP@ssw0rd!",
+        "active" => false
+      }
+
+      signup_params = %{
+        "organization" => org_params,
+        "user" => user_params
+      }
+
+      conn = post(conn, ~p"/signup", signup: signup_params)
+
+      assert redirected_to(conn) =~ "/success"
+
+      org = Accounts.get_organization_by_slug(slug)
+      user = Accounts.get_user_by_email_and_organization(user_params["email"], org.id)
+
+      assert user.active
+      assert user.role == "admin"
+    end
+
     test "shows errors with invalid organization data", %{conn: conn} do
       org_params = %{
         # Invalid: blank name

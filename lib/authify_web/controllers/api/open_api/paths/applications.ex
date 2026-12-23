@@ -63,7 +63,11 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Applications do
       post: %{
         tags: ["Applications"],
         summary: "Create OAuth application",
-        description: "Create a new OAuth application",
+        description:
+          "Create a new OAuth application. Requires an organization administrator " <>
+            "actor in addition to the scope: application management can grant management " <>
+            "scopes and mint service-account (client_credentials) credentials, so it is " <>
+            "restricted to organization administrators.",
         security: [
           %{"OAuth2" => ["applications:write"]},
           %{"OAuth2" => ["management_app:write"]},
@@ -146,10 +150,12 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Applications do
       put: %{
         tags: ["Applications"],
         summary: "Update OAuth application",
-        description: "Update an OAuth application's configuration",
+        description:
+          "Update an OAuth application's configuration. Requires an organization " <>
+            "administrator actor in addition to the scope (see create).",
         security: [
-          %{"OAuth2" => ["applications:read"]},
-          %{"OAuth2" => ["management_app:read"]},
+          %{"OAuth2" => ["applications:write"]},
+          %{"OAuth2" => ["management_app:write"]},
           %{"BearerAuth" => []},
           %{"SessionAuth" => []}
         ],
@@ -188,7 +194,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Applications do
       delete: %{
         tags: ["Applications"],
         summary: "Delete OAuth application",
-        description: "Delete an OAuth application",
+        description:
+          "Delete an OAuth application. Requires an organization administrator " <>
+            "actor in addition to the scope (see create).",
         security: [
           %{"OAuth2" => ["applications:write"]},
           %{"OAuth2" => ["management_app:write"]},
@@ -223,7 +231,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Applications do
       post: %{
         tags: ["Applications"],
         summary: "Regenerate client secret",
-        description: "Generate a new client secret for the OAuth application",
+        description:
+          "Generate a new client secret for the OAuth application. Requires an " <>
+            "organization administrator actor in addition to the scope (see create).",
         security: [
           %{"OAuth2" => ["applications:write"]},
           %{"OAuth2" => ["management_app:write"]},

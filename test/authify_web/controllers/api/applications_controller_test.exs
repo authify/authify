@@ -522,4 +522,426 @@ defmodule AuthifyWeb.API.ApplicationsControllerTest do
       assert response["error"]["type"] == "insufficient_scope"
     end
   end
+
+  describe "admin actor gating" do
+    test "rejects a non-administrator creating an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Application management can grant management scopes and mint
+      # service-account credentials, so it requires an administrator actor.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Test App",
+          "redirect_uris" => "https://example.com/callback",
+          "scopes" => "openid email"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "rejects a non-administrator minting a management_api_app with client_credentials", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Escalation path: a non-admin holding management scopes tries to mint a
+      # service-account application whose actor would pass admin_actor?/1 and
+      # bypass every admin gate. The admin-actor gate blocks it.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Escalation App",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write certificates:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # No application was created
+      {apps, _total} =
+        OAuth.list_all_applications(organization, ["management_api_app"], page: 1, per_page: 25)
+
+      assert apps == []
+    end
+
+    test "allows an administrator to create a management_api_app", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Legitimate flow: an administrator holding the assigned scope can mint
+      # a service-account application with that management scope.
+      conn =
+        conn
+        |> assign(:current_scopes, [
+          "management_app:read",
+          "management_app:write",
+          "users:write"
+        ])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Service Account",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write"
+        }
+      }
+
+      assert %{"data" => %{"attributes" => attributes}} =
+               conn
+               |> post("/#{organization.slug}/api/applications", application_attrs)
+               |> json_response(201)
+
+      assert attributes["application_type"] == "management_api_app"
+    end
+
+    test "rejects a narrow-scoped administrator minting an app with broader scopes", %{
+      conn: conn,
+      organization: organization
+    } do
+      # A narrow-scoped admin credential must not mint an admin-capable app
+      # with a management scope it does not hold.
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Escalation App",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write certificates:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      # No application was created
+      {apps, _total} =
+        OAuth.list_all_applications(organization, ["management_api_app"], page: 1, per_page: 25)
+
+      assert apps == []
+    end
+
+    test "allows standard OAuth scopes the caller does not hold", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Standard OAuth scopes (openid/profile/email) are not management
+      # capabilities, so creating an oauth2_app with them does not require the
+      # caller to hold them.
+      application_attrs = %{
+        "application" => %{
+          "name" => "OAuth App",
+          "redirect_uris" => "https://example.com/callback",
+          "scopes" => "openid email"
+        }
+      }
+
+      assert %{"data" => %{"attributes" => _attributes}} =
+               conn
+               |> post("/#{organization.slug}/api/applications", application_attrs)
+               |> json_response(201)
+    end
+
+    test "rejects a service-account credential minting an app with broader scopes", %{
+      conn: conn,
+      organization: organization
+    } do
+      # A narrow service-account credential must not mint an admin-capable
+      # application with a management scope it does not hold.
+      conn =
+        conn
+        |> assign(:actor_type, :application)
+        |> assign(:current_scopes, ["management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Service Escalation",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+    end
+
+    test "rejects a narrow-scoped administrator updating a broader app while omitting scopes", %{
+      conn: conn,
+      organization: organization
+    } do
+      # An existing management_api_app carrying broad privileged scopes.
+      app = management_api_application_fixture(organization: organization)
+
+      original_scopes =
+        app.id
+        |> OAuth.get_application!(organization)
+        |> Authify.OAuth.Application.scopes_list()
+
+      # The caller is an organization administrator but holds only the
+      # management_app scopes, not the app's broader privileged scopes.
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      # Omit scopes entirely; only rename the app. The update must be refused
+      # because the resulting (existing) scopes exceed the caller's.
+      update_attrs = %{"application" => %{"name" => "Renamed"}}
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/applications/#{app.id}", update_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      # The application is unchanged: name and scopes are preserved.
+      reloaded = OAuth.get_application!(app.id, organization)
+      assert reloaded.name == "Test Management API Client"
+
+      assert Enum.sort(Authify.OAuth.Application.scopes_list(reloaded)) ==
+               Enum.sort(original_scopes)
+    end
+
+    test "rejects a narrow-scoped administrator blanking scopes on a broader app", %{
+      conn: conn,
+      organization: organization
+    } do
+      app = management_api_application_fixture(organization: organization)
+
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      # An empty scope list keeps the existing scopes, so a blank `scopes`
+      # cannot be used to slip past the entitlement check.
+      update_attrs = %{"application" => %{"scopes" => "", "name" => "Blanked"}}
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/applications/#{app.id}", update_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      reloaded = OAuth.get_application!(app.id, organization)
+      assert reloaded.name == "Test Management API Client"
+    end
+
+    test "rejects a narrow-scoped administrator adding client_credentials to a broader app", %{
+      conn: conn,
+      organization: organization
+    } do
+      app = management_api_application_fixture(organization: organization)
+      original_grant_types = OAuth.get_application!(app.id, organization).grant_types
+
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      # Attempt to enable the client_credentials grant on the broader app. The
+      # update is refused because the app's existing scopes exceed the
+      # caller's, so no broader token can be minted.
+      update_attrs = %{
+        "application" => %{"grant_types" => "client_credentials authorization_code refresh_token"}
+      }
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/applications/#{app.id}", update_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      reloaded = OAuth.get_application!(app.id, organization)
+      assert reloaded.grant_types == original_grant_types
+      refute Authify.OAuth.Application.supports_grant_type?(reloaded, "client_credentials")
+    end
+
+    test "rejects a narrow-scoped administrator regenerating a broader app's secret", %{
+      conn: conn,
+      organization: organization
+    } do
+      app = management_api_application_fixture(organization: organization)
+      original_secret = OAuth.get_application!(app.id, organization).client_secret
+
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications/#{app.id}/regenerate-secret")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      # The secret is unchanged.
+      reloaded = OAuth.get_application!(app.id, organization)
+      assert reloaded.client_secret == original_secret
+    end
+
+    test "allows a full-authority administrator to update a broader app without changing scopes",
+         %{
+           conn: conn,
+           organization: organization
+         } do
+      # The update changeset requires a redirect_uri; management apps default
+      # to a blank one, so set one to exercise the post-gate update path (a
+      # pre-existing requirement unrelated to the entitlement gate).
+      app =
+        management_api_application_fixture(%{
+          organization: organization,
+          redirect_uris: "https://example.com/cb"
+        })
+
+      original_scopes =
+        app.id
+        |> OAuth.get_application!(organization)
+        |> Authify.OAuth.Application.scopes_list()
+
+      # A full-authority administrator holds every management scope, so the
+      # app's existing scopes are within the caller's entitlement.
+      conn =
+        conn
+        |> assign(:current_scopes, Authify.Scopes.management_api_scopes())
+
+      update_attrs = %{"application" => %{"name" => "Renamed By Full Admin"}}
+
+      assert %{"data" => %{"attributes" => attributes}} =
+               conn
+               |> put("/#{organization.slug}/api/applications/#{app.id}", update_attrs)
+               |> json_response(200)
+
+      assert attributes["name"] == "Renamed By Full Admin"
+
+      reloaded = OAuth.get_application!(app.id, organization)
+
+      assert Enum.sort(Authify.OAuth.Application.scopes_list(reloaded)) ==
+               Enum.sort(original_scopes)
+    end
+
+    test "allows a full-authority administrator to regenerate a broader app's secret", %{
+      conn: conn,
+      organization: organization
+    } do
+      app = management_api_application_fixture(organization: organization)
+
+      conn =
+        conn
+        |> assign(:current_scopes, Authify.Scopes.management_api_scopes())
+
+      assert %{"data" => %{"attributes" => attributes}} =
+               conn
+               |> post("/#{organization.slug}/api/applications/#{app.id}/regenerate-secret")
+               |> json_response(200)
+
+      # The gate passed (the caller holds every scope the app carries) and a
+      # fresh secret was issued and persisted.
+      assert attributes["client_secret"]
+      assert attributes["client_secret"] != app.client_secret
+
+      reloaded = OAuth.get_application!(app.id, organization)
+      assert reloaded.client_secret == attributes["client_secret"]
+    end
+
+    test "rejects a non-administrator updating an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/applications/#{application.id}",
+          %{"application" => %{"name" => "Updated"}}
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "rejects a non-administrator deleting an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/applications/#{application.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The application still exists
+      assert OAuth.get_application!(application.id, organization)
+    end
+
+    test "rejects a non-administrator regenerating a client secret", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications/#{application.id}/regenerate-secret")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+  end
 end

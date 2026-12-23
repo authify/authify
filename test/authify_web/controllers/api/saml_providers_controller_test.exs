@@ -352,6 +352,92 @@ defmodule AuthifyWeb.API.SAMLProvidersControllerTest do
     end
   end
 
+  describe "scope and admin gating" do
+    test "index requires the saml:read scope", %{conn: conn, organization: organization} do
+      # Authenticated with an unrelated resource's scope; saml:write would
+      # also satisfy this via the write-includes-read wildcard, so use a
+      # scope that grants no SAML access.
+      conn = assign(conn, :current_scopes, ["applications:write"])
+
+      response =
+        conn
+        |> get("/#{organization.slug}/api/saml-providers")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+    end
+
+    test "show requires the saml:read scope", %{conn: conn, organization: organization} do
+      saml_provider = service_provider_fixture(organization: organization)
+
+      conn = assign(conn, :current_scopes, [])
+
+      response =
+        conn
+        |> get("/#{organization.slug}/api/saml-providers/#{saml_provider.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+    end
+
+    test "create requires the saml:write scope", %{conn: conn, organization: organization} do
+      conn = assign(conn, :current_scopes, ["saml:read"])
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/saml-providers", %{"saml_provider" => @valid_attrs})
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+    end
+
+    test "create requires an administrator actor", %{conn: conn, organization: organization} do
+      # SAML provider management is admin-only in the web application, so the
+      # API requires an administrator actor in addition to the saml:write scope.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn = assign(conn, :current_user, regular_user)
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/saml-providers", %{"saml_provider" => @valid_attrs})
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "update requires an administrator actor", %{conn: conn, organization: organization} do
+      saml_provider = service_provider_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn = assign(conn, :current_user, regular_user)
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/saml-providers/#{saml_provider.id}",
+          %{"saml_provider" => %{"name" => "Updated"}}
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "delete requires an administrator actor", %{conn: conn, organization: organization} do
+      saml_provider = service_provider_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn = assign(conn, :current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/saml-providers/#{saml_provider.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+  end
+
   defp generate_valid_token(admin_user, organization) do
     {:ok, token, _claims} = Authify.Guardian.encode_and_sign(admin_user, %{org: organization.id})
     token

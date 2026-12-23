@@ -6,7 +6,55 @@ defmodule Authify.PersonalAccessTokens do
   import Ecto.Query, warn: false
 
   alias Authify.Accounts.PersonalAccessToken
+  alias Authify.Accounts.User
   alias Authify.Repo
+
+  # Scopes every user may grant in a personal access token, regardless of
+  # role: self-service profile access only.
+  @self_service_scopes ["profile:read", "profile:write"]
+
+  @doc """
+  Returns the personal access token scopes a user is entitled to grant when
+  minting a new token.
+
+  Organization administrators may grant any valid PAT scope. Every other user
+  may grant only the self-service profile scopes, so a token can never exceed
+  the privileges of its creator.
+  """
+  def allowed_creation_scopes(%User{organization_id: nil}), do: @self_service_scopes
+
+  def allowed_creation_scopes(%User{} = user) do
+    if User.admin?(user, user.organization_id) do
+      Authify.Scopes.pat_scopes()
+    else
+      @self_service_scopes
+    end
+  end
+
+  @doc """
+  Checks that every scope in `requested_scopes` is one the user may grant in
+  a new personal access token (see `allowed_creation_scopes/1`).
+
+  Unknown scope names are ignored here and left to the changeset's validation
+  so callers receive a standard validation response for them. Returns `:ok`
+  or `{:error, unauthorized_scopes}` listing the known scopes the user may
+  not grant.
+  """
+  def check_creation_scopes(%User{} = user, requested_scopes) when is_list(requested_scopes) do
+    valid_scopes = PersonalAccessToken.valid_scopes()
+    allowed = allowed_creation_scopes(user)
+
+    unauthorized =
+      requested_scopes
+      |> Enum.filter(&(&1 in valid_scopes))
+      |> Enum.reject(&(&1 in allowed))
+
+    if unauthorized == [] do
+      :ok
+    else
+      {:error, unauthorized}
+    end
+  end
 
   @doc """
   Creates a personal access token for a user.

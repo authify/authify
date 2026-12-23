@@ -1818,6 +1818,23 @@ defmodule Authify.AccountsTest do
       assert updated.description == "Updated"
     end
 
+    test "update_group/2 does not allow moving the group across organizations", %{
+      organization: org
+    } do
+      {:ok, group} = Groups.create_group(%{"name" => "Before", "organization_id" => org.id})
+      other_org = organization_fixture()
+
+      assert {:ok, updated} =
+               Groups.update_group(group, %{
+                 "name" => "After",
+                 "organization_id" => other_org.id
+               })
+
+      # The name update applies, but organization placement is immutable
+      assert updated.name == "After"
+      assert updated.organization_id == org.id
+    end
+
     test "update_group/2 with invalid attrs returns error changeset", %{organization: org} do
       {:ok, group} = Groups.create_group(%{"name" => "Valid", "organization_id" => org.id})
       assert {:error, %Ecto.Changeset{}} = Groups.update_group(group, %{"name" => ""})

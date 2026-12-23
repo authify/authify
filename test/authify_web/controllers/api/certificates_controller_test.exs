@@ -313,6 +313,34 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
                }
              } = json_response(conn, 400)
     end
+
+    test "rejects a non-administrator with the certificates:write scope", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Certificate creation accepts caller-supplied private keys and
+      # organization placement, so it requires an administrator actor.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      cert_attrs = %{
+        "certificate" => %{
+          "name" => "Test Cert",
+          "usage" => "saml_signing",
+          "generate_new" => "true"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/certificates", cert_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
   end
 
   describe "PUT /api/certificates/:id" do
@@ -373,6 +401,57 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
                }
              } = json_response(conn, 404)
     end
+
+    test "rejects a non-administrator updating a certificate", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # Certificate updates accept caller-supplied private keys, certificate
+      # material, and organization placement, so they require an administrator
+      # actor.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/certificates/#{certificate.id}",
+          %{"certificate" => %{"name" => "Updated"}}
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The certificate was not changed
+      assert Certificates.get_certificate!(certificate.id, organization).name ==
+               "SAML Signing Cert"
+    end
+
+    test "does not allow moving a certificate across organizations", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # Organization placement is immutable: an update cannot move a
+      # certificate to another organization (which would also let a caller
+      # deactivate another organization's certificate).
+      other_org = organization_fixture()
+
+      conn =
+        put(conn, "/#{organization.slug}/api/certificates/#{certificate.id}", %{
+          "certificate" => %{"name" => "Renamed", "organization_id" => other_org.id}
+        })
+
+      assert json_response(conn, 200)
+
+      updated = Authify.Repo.get!(Authify.Accounts.Certificate, certificate.id)
+      assert updated.name == "Renamed"
+      assert updated.organization_id == organization.id
+    end
   end
 
   describe "DELETE /api/certificates/:id" do
@@ -406,6 +485,29 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
                  "type" => "resource_not_found"
                }
              } = json_response(conn, 404)
+    end
+
+    test "rejects a non-administrator deleting a certificate", %{
+      conn: conn,
+      certificate2: certificate,
+      organization: organization
+    } do
+      # Certificate deletion is an administrative action.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/certificates/#{certificate.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The certificate still exists
+      assert Certificates.get_certificate!(certificate.id, organization)
     end
   end
 
@@ -447,6 +549,29 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
                  "type" => "resource_not_found"
                }
              } = json_response(conn, 404)
+    end
+
+    test "rejects a non-administrator activating a certificate", %{
+      conn: conn,
+      certificate2: certificate,
+      organization: organization
+    } do
+      # Activating a certificate is an administrative action.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> patch("/#{organization.slug}/api/certificates/#{certificate.id}/activate")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The certificate state was not changed
+      assert Certificates.get_certificate!(certificate.id, organization).is_active == false
     end
   end
 
@@ -491,6 +616,33 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
                  "type" => "resource_not_found"
                }
              } = json_response(conn, 404)
+    end
+
+    test "rejects a non-administrator deactivating a certificate", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # Deactivating a certificate is an administrative action. Start from
+      # the active state so the rejected attempt would have been meaningful.
+      {:ok, certificate} =
+        Certificates.update_certificate(certificate, %{"is_active" => true})
+
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> patch("/#{organization.slug}/api/certificates/#{certificate.id}/deactivate")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The certificate state was not changed (still active)
+      assert Certificates.get_certificate!(certificate.id, organization).is_active == true
     end
   end
 
@@ -569,6 +721,46 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
       assert get_resp_header(conn, "content-disposition") == [
                "attachment; filename=\"SAML_Signing_Cert_private_key.pem\""
              ]
+    end
+
+    test "rejects a non-administrator downloading the private key", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # The signing private key is sensitive: downloading it requires an
+      # administrator actor, mirroring the web application's admin-only
+      # certificate management rules.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> get("/#{organization.slug}/api/certificates/#{certificate.id}/download/private_key")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "allows a non-administrator to download the public certificate", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # The public certificate PEM stays readable by any caller holding the
+      # scope (offline verification of signed events); only the private key
+      # is restricted to administrators.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+        |> get("/#{organization.slug}/api/certificates/#{certificate.id}/download/certificate")
+
+      assert response(conn, 200)
     end
 
     test "returns error for invalid download type", %{

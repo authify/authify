@@ -232,17 +232,29 @@ defmodule Authify.SCIM.Provisioning do
 
   ## SCIM create / update operations
 
+  # Privileged fields the SCIM attribute surface may set on create/update.
+  # The generic changesets refuse to cast them; SCIM provisioning is an
+  # explicit authorized path for `active` (RFC 7644), applied separately.
+  @scim_privileged_fields [:active]
+
   @doc """
   Creates a user via SCIM provisioning.
 
   Sets scim_created_at and scim_updated_at timestamps.
   Generates a random password if not provided.
+
+  Trusted creation path: uses `User.create_changeset/3` so the organization
+  this function is given is applied. SCIM attributes never carry a role; the
+  RFC 7644 `active` attribute is applied explicitly after the changeset
+  because account status is not a generic creation attribute.
   """
   def create_user_scim(attrs, organization_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     policy = Authify.PasswordPolicy.resolve(organization_id)
     password = generate_random_password(policy)
+
+    {privileged_attrs, attrs} = Map.split(attrs, @scim_privileged_fields)
 
     attrs =
       attrs
@@ -258,8 +270,9 @@ defmodule Authify.SCIM.Provisioning do
 
     result =
       %User{}
-      |> User.registration_changeset(attrs, policy)
+      |> User.create_changeset(attrs, policy)
       |> User.apply_scim_timestamps(attrs)
+      |> apply_scim_privileged_changes(privileged_attrs)
       |> Repo.insert()
 
     case result do
@@ -280,12 +293,15 @@ defmodule Authify.SCIM.Provisioning do
   def update_user_scim(%User{} = user, attrs) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    attrs = Map.put(attrs, :scim_updated_at, now)
+    {privileged_attrs, scalar_attrs} = Map.split(attrs, @scim_privileged_fields)
+
+    attrs = Map.put(scalar_attrs, :scim_updated_at, now)
 
     result =
       user
       |> User.changeset(attrs)
       |> User.apply_scim_timestamps(attrs)
+      |> apply_scim_privileged_changes(privileged_attrs)
       |> Repo.update()
 
     case result do
@@ -298,6 +314,50 @@ defmodule Authify.SCIM.Provisioning do
       error ->
         error
     end
+  end
+
+  @doc """
+  Coerces a SCIM boolean attribute (RFC 7644 `active`) from the JSON
+  representations clients may send. Returns `{:ok, boolean}` or
+  `{:error, reason}`. Shared by the POST/PUT provisioning paths and the
+  PATCH operation layer so all three tolerate the same inputs.
+  """
+  def coerce_boolean(true), do: {:ok, true}
+  def coerce_boolean(false), do: {:ok, false}
+  def coerce_boolean(1), do: {:ok, true}
+  def coerce_boolean(0), do: {:ok, false}
+
+  def coerce_boolean(value) when is_binary(value) do
+    case value |> String.trim() |> String.downcase() do
+      "true" -> {:ok, true}
+      "false" -> {:ok, false}
+      "1" -> {:ok, true}
+      "0" -> {:ok, false}
+      _ -> {:error, "Invalid boolean value for active: #{inspect(value)}"}
+    end
+  end
+
+  def coerce_boolean(value),
+    do: {:error, "Invalid boolean value for active: #{inspect(value)}"}
+
+  defp apply_scim_privileged_changes(changeset, privileged_attrs) do
+    Enum.reduce(privileged_attrs, changeset, fn {field, value}, changeset ->
+      apply_privileged_change(changeset, field, value)
+    end)
+  end
+
+  # `active` is a boolean column. Coerce the tolerated JSON representations
+  # and surface an invalid value as a changeset error (a 4xx) instead of
+  # letting a raw non-boolean reach the database dump and raise (a 500).
+  defp apply_privileged_change(changeset, :active, value) do
+    case coerce_boolean(value) do
+      {:ok, active} -> Ecto.Changeset.put_change(changeset, :active, active)
+      {:error, reason} -> Ecto.Changeset.add_error(changeset, :active, reason)
+    end
+  end
+
+  defp apply_privileged_change(changeset, field, value) do
+    Ecto.Changeset.put_change(changeset, field, value)
   end
 
   @doc """

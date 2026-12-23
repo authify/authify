@@ -375,6 +375,33 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
              } = json_response(conn, 403)
     end
 
+    test "rejects a non-administrator holding the invitations:write scope", %{
+      conn: conn,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitations are an administrative action: the web application
+      # restricts them to organization administrators, so the Management
+      # API requires an administrator actor in addition to the scope.
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      invitation_attrs = %{
+        "invitation" => %{
+          "email" => unique_user_email(),
+          "role" => "user"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/invitations", invitation_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
     test "returns error for missing invitation parameters", %{
       conn: conn,
       organization: organization
@@ -476,6 +503,59 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
              } = json_response(conn, 403)
     end
 
+    test "rejects a non-administrator updating an invitation", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitation updates are an administrative action: a non-admin with
+      # the write scope may not mutate invitation fields (token, email,
+      # role, accepted_at, expires_at).
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      update_attrs = %{
+        "invitation" => %{
+          "role" => "admin"
+        }
+      }
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/invitations/#{invitation.id}",
+          update_attrs
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The invitation was not changed
+      assert Authify.Invitations.get_invitation!(invitation.id).role == "user"
+    end
+
+    test "does not allow moving an invitation across organizations", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization
+    } do
+      # Organization placement is immutable: an update cannot move an
+      # invitation to another organization.
+      other_org = organization_fixture()
+
+      conn =
+        put(conn, "/#{organization.slug}/api/invitations/#{invitation.id}", %{
+          "invitation" => %{"organization_id" => other_org.id}
+        })
+
+      assert json_response(conn, 200)
+
+      updated = Authify.Repo.get!(Authify.Accounts.Invitation, invitation.id)
+      assert updated.organization_id == organization.id
+    end
+
     test "returns error for missing invitation parameters", %{
       conn: conn,
       invitation1: invitation,
@@ -528,6 +608,28 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
                  "message" => "Insufficient scope to access this resource"
                }
              } = json_response(conn, 403)
+    end
+
+    test "rejects a non-administrator deleting an invitation", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization,
+      regular_user: regular_user
+    } do
+      # Invitation deletion is an administrative action.
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/invitations/#{invitation.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The invitation still exists
+      assert Authify.Invitations.get_invitation!(invitation.id)
     end
   end
 end
