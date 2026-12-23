@@ -39,7 +39,7 @@ defmodule Authify.Accounts.UsernameGeneratorTest do
       _taken =
         user_fixture(%{
           "username" => "user",
-          "email" => "taken-user@example.com",
+          "email" => unique_email("taken-user@example.com"),
           organization: org
         })
 

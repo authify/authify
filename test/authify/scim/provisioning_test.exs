@@ -216,7 +216,10 @@ defmodule Authify.SCIM.ProvisioningTest do
 
       assert {:error, %Ecto.Changeset{} = changeset} =
                Provisioning.create_user_scim(
-                 scim_user_attrs(%{username: "scim-dupe-one", email: "other@example.com"}),
+                 scim_user_attrs(%{
+                   username: "scim-dupe-one",
+                   email: unique_email("other@example.com")
+                 }),
                  organization.id
                )
 
@@ -287,8 +290,8 @@ defmodule Authify.SCIM.ProvisioningTest do
         Provisioning.create_user_scim(
           scim_user_attrs(%{
             emails: [
-              %{"value" => "work@example.com", "type" => "work", "primary" => true},
-              %{"value" => "home@example.com", "type" => "home"}
+              %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+              %{"value" => unique_email("home@example.com"), "type" => "home"}
             ]
           }),
           organization.id
@@ -300,28 +303,36 @@ defmodule Authify.SCIM.ProvisioningTest do
     test "replaces the collection, removing extras and forcing a single primary", %{user: user} do
       assert {:ok, updated} =
                Provisioning.update_user_emails_scim(user, [
-                 %{"value" => "new-work@example.com", "type" => "work"},
-                 %{"value" => "home@example.com", "type" => "home", "primary" => true}
+                 %{"value" => unique_email("new-work@example.com"), "type" => "work"},
+                 %{
+                   "value" => unique_email("home@example.com"),
+                   "type" => "home",
+                   "primary" => true
+                 }
                ])
 
       values = updated.emails |> Enum.map(& &1.value) |> Enum.sort()
-      assert values == ["home@example.com", "new-work@example.com"]
+      assert values == [unique_email("home@example.com"), unique_email("new-work@example.com")]
       assert Enum.count(updated.emails, & &1.primary) == 1
-      assert Enum.find(updated.emails, & &1.primary).value == "home@example.com"
+      assert Enum.find(updated.emails, & &1.primary).value == unique_email("home@example.com")
       assert updated.scim_updated_at
     end
 
     test "preserves verification state for unchanged values", %{user: user} do
-      work_email = Enum.find(user.emails, &(&1.value == "work@example.com"))
+      work_email = Enum.find(user.emails, &(&1.value == unique_email("work@example.com")))
       {:ok, _} = work_email |> UserEmail.verify_changeset() |> Repo.update()
 
       assert {:ok, updated} =
                Provisioning.update_user_emails_scim(user, [
-                 %{"value" => "work@example.com", "type" => "work", "primary" => true},
-                 %{"value" => "extra@example.com", "type" => "home"}
+                 %{
+                   "value" => unique_email("work@example.com"),
+                   "type" => "work",
+                   "primary" => true
+                 },
+                 %{"value" => unique_email("extra@example.com"), "type" => "home"}
                ])
 
-      assert Enum.find(updated.emails, &(&1.value == "work@example.com")).verified_at
+      assert Enum.find(updated.emails, &(&1.value == unique_email("work@example.com"))).verified_at
     end
 
     test "returns an error when the desired collection is empty", %{user: user} do

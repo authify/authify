@@ -205,8 +205,8 @@ defmodule AuthifyWeb.SCIM.GroupsControllerTest do
       {:ok, group} =
         Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
-      user1 = user_fixture(organization: organization, email: "user1@example.com")
-      user2 = user_fixture(organization: organization, email: "user2@example.com")
+      user1 = user_fixture(organization: organization, email: unique_email("user1@example.com"))
+      user2 = user_fixture(organization: organization, email: unique_email("user2@example.com"))
 
       {:ok, _} = Groups.add_user_to_group(user1, group)
       {:ok, _} = Groups.add_user_to_group(user2, group)
@@ -480,8 +480,8 @@ defmodule AuthifyWeb.SCIM.GroupsControllerTest do
       {:ok, group} =
         Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
-      user1 = user_fixture(organization: organization, email: "user1@example.com")
-      user2 = user_fixture(organization: organization, email: "user2@example.com")
+      user1 = user_fixture(organization: organization, email: unique_email("user1@example.com"))
+      user2 = user_fixture(organization: organization, email: unique_email("user2@example.com"))
 
       patch_ops = %{
         "Operations" => [
@@ -511,8 +511,8 @@ defmodule AuthifyWeb.SCIM.GroupsControllerTest do
       {:ok, group} =
         Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
-      user1 = user_fixture(organization: organization, email: "user1@example.com")
-      user2 = user_fixture(organization: organization, email: "user2@example.com")
+      user1 = user_fixture(organization: organization, email: unique_email("user1@example.com"))
+      user2 = user_fixture(organization: organization, email: unique_email("user2@example.com"))
 
       {:ok, _} = Groups.add_user_to_group(user1, group)
       {:ok, _} = Groups.add_user_to_group(user2, group)
@@ -568,7 +568,7 @@ defmodule AuthifyWeb.SCIM.GroupsControllerTest do
         Groups.create_group(%{name: "Engineering", organization_id: organization.id})
 
       other_org = organization_fixture()
-      other_user = user_fixture(organization: other_org, email: "other@example.com")
+      other_user = user_fixture(organization: other_org, email: unique_email("other@example.com"))
 
       patch_ops = %{
         "Operations" => [

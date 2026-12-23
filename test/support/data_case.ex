@@ -23,6 +23,7 @@ defmodule Authify.DataCase do
       import Ecto.Changeset
       import Ecto.Query
       import Authify.DataCase
+      import Authify.TestUnique
     end
   end
 
@@ -38,6 +39,10 @@ defmodule Authify.DataCase do
   # - Organization-deletion tests (test/authify/accounts/organization_deletion_test.exs)
   #   — cascading deletes hold InnoDB locks past DBConnection's 15s deadline when
   #   run concurrently; MySQL does not support concurrent sandbox transactions.
+  # - Multi-row global configuration mutation tests (test/authify/configurations_test.exs)
+  #   — they update multiple rows of the shared global configuration; different update
+  #   paths can acquire those row locks in different orders. Tests updating a single
+  #   shared global setting only contend on one row and may remain async.
   setup tags do
     Authify.DataCase.setup_sandbox(tags)
 

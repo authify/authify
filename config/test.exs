@@ -8,10 +8,10 @@ config :authify, env: :test
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
-# Use READ COMMITTED isolation for test connections to eliminate MySQL InnoDB gap
-# locking, which causes intermittent deadlocks when async tests concurrently insert
-# rows into tables with unique indexes (e.g. organizations.slug, user_emails.value).
-# READ COMMITTED uses row-level locks only, avoiding gap locks entirely.
+# Use READ COMMITTED isolation for test connections to reduce MySQL InnoDB gap
+# locking during ordinary reads/scans. Note that duplicate-key checks on unique
+# indexes still take gap/next-key locks, so async sandbox tests must not insert
+# the same unique-key values concurrently (see Authify.TestUnique).
 after_connect_fn =
   {MyXQL, :query!, ["SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED", []]}
 
@@ -22,6 +22,12 @@ after_connect_fn =
 # "could not checkout the connection" flakes.
 pool_size = System.schedulers_online() * 2 + 10
 
+# Preloader tasks spawned by async tests can briefly outnumber the pool. Give
+# queued checkouts enough time to wait instead of dropping requests at the
+# tight default ownership-proxy queue timeout (queue_target * 2).
+queue_target = 1_000
+queue_interval = 5_000
+
 if System.get_env("CI_MODE") do
   config :authify, Authify.Repo,
     username: "authifytest",
@@ -30,6 +36,8 @@ if System.get_env("CI_MODE") do
     database: "authify_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: pool_size,
+    queue_target: queue_target,
+    queue_interval: queue_interval,
     after_connect: after_connect_fn
 else
   config :authify, Authify.Repo,
@@ -39,6 +47,8 @@ else
     database: "authify_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: pool_size,
+    queue_target: queue_target,
+    queue_interval: queue_interval,
     after_connect: after_connect_fn
 end
 

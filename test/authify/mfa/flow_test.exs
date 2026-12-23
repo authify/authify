@@ -32,7 +32,7 @@ defmodule Authify.MFA.FlowTest do
   describe "prepare_totp_setup/3" do
     test "returns the URI, QR code, and manual entry key" do
       organization = organization_fixture(%{name: "Acme Corp"})
-      user = user_fixture(organization: organization, email: "alice@example.com")
+      user = user_fixture(organization: organization, email: unique_email("alice@example.com"))
       secret = :crypto.strong_rand_bytes(20)
 
       setup = Flow.prepare_totp_setup(user, secret, organization)
@@ -49,7 +49,7 @@ defmodule Authify.MFA.FlowTest do
   describe "build_totp_uri/3" do
     test "builds a well-formed otpauth URI with label, secret, and issuer" do
       organization = organization_fixture(%{name: "Acme Corp"})
-      user = user_fixture(organization: organization, email: "alice@example.com")
+      user = user_fixture(organization: organization, email: unique_email("alice@example.com"))
       secret = :crypto.strong_rand_bytes(20)
 
       uri = Flow.build_totp_uri(user, secret, organization)
@@ -57,7 +57,7 @@ defmodule Authify.MFA.FlowTest do
 
       assert parsed.scheme == "otpauth"
       assert parsed.host == "totp"
-      assert URI.decode(parsed.path) == "/Acme Corp:alice@example.com"
+      assert URI.decode(parsed.path) == "/Acme Corp:#{unique_email("alice@example.com")}"
 
       query = URI.decode_query(parsed.query)
       assert query["secret"] == Base.encode32(secret, padding: false)
@@ -67,7 +67,7 @@ defmodule Authify.MFA.FlowTest do
 
     test "handles an empty secret" do
       organization = organization_fixture(%{name: "Acme Corp"})
-      user = user_fixture(organization: organization, email: "alice@example.com")
+      user = user_fixture(organization: organization, email: unique_email("alice@example.com"))
 
       uri = Flow.build_totp_uri(user, "", organization)
       query = uri |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
@@ -79,7 +79,10 @@ defmodule Authify.MFA.FlowTest do
 
   describe "generate_qr_code/1" do
     test "returns a base64-encoded PNG for a valid payload" do
-      qr = Flow.generate_qr_code("otpauth://totp/Acme:alice@example.com?secret=ABC&issuer=Acme")
+      qr =
+        Flow.generate_qr_code(
+          "otpauth://totp/Acme:#{unique_email("alice@example.com")}?secret=ABC&issuer=Acme"
+        )
 
       assert is_binary(qr)
       assert {:ok, png} = Base.decode64(qr)

@@ -11,7 +11,9 @@ defmodule AuthifyTest.SAMLSSOIntegrationTest do
   describe "SP-initiated SSO with signed AuthnRequest and signed assertion" do
     setup do
       org = organization_fixture()
-      user = user_for_organization_fixture(org, %{"email" => "sso.user@example.com"})
+
+      user =
+        user_for_organization_fixture(org, %{"email" => unique_email("sso.user@example.com")})
 
       # Create an IdP signing cert so Authify will sign the assertion in responses
       certificate_fixture(%{organization: org})

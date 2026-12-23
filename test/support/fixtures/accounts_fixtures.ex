@@ -7,6 +7,7 @@ defmodule Authify.AccountsFixtures do
   alias Authify.Accounts
   alias Authify.Groups
   alias Authify.Invitations
+  alias Authify.TestUnique
 
   # Random key material scatters concurrent fixture inserts across the unique
   # indexes. System.unique_integer/0 is monotonic, so parallel sandbox
@@ -15,10 +16,7 @@ defmodule Authify.AccountsFixtures do
   # random bytes encode to 13 Base32 characters, which stay within the slug's
   # [a-z0-9-] format, the username's [a-zA-Z0-9._-] format, and an email's
   # local part.
-  defp unique_suffix do
-    :crypto.strong_rand_bytes(8)
-    |> Base.encode32(case: :lower, padding: false)
-  end
+  defp unique_suffix, do: TestUnique.unique_suffix()
 
   @doc """
   Generate a unique organization name.

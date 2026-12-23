@@ -12,14 +12,23 @@ defmodule Authify.OrganizationsTest do
       other_org = organization_fixture()
 
       {:ok, cname1} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       {:ok, cname2} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "auth.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("auth.example.com")
+        })
 
       # CNAME for different org shouldn't appear
       {:ok, _other_cname} =
-        Organizations.create_cname(%{organization_id: other_org.id, domain: "other.example.com"})
+        Organizations.create_cname(%{
+          organization_id: other_org.id,
+          domain: unique_domain("other.example.com")
+        })
 
       cnames = Organizations.list_organization_cnames(org)
 
@@ -36,16 +45,30 @@ defmodule Authify.OrganizationsTest do
     test "returns CNAMEs sorted by domain" do
       org = organization_fixture()
 
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "zzz.example.com"})
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "aaa.example.com"})
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "mmm.example.com"})
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("zzz.example.com")
+        })
+
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("aaa.example.com")
+        })
+
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("mmm.example.com")
+        })
 
       cnames = Organizations.list_organization_cnames(org)
 
       assert Enum.map(cnames, & &1.domain) == [
-               "aaa.example.com",
-               "mmm.example.com",
-               "zzz.example.com"
+               unique_domain("aaa.example.com"),
+               unique_domain("mmm.example.com"),
+               unique_domain("zzz.example.com")
              ]
     end
   end
@@ -55,11 +78,14 @@ defmodule Authify.OrganizationsTest do
       org = organization_fixture()
 
       {:ok, cname} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       found = Organizations.get_cname!(cname.id)
       assert found.id == cname.id
-      assert found.domain == "sso.example.com"
+      assert found.domain == unique_domain("sso.example.com")
     end
 
     test "raises when CNAME not found" do
@@ -75,11 +101,11 @@ defmodule Authify.OrganizationsTest do
 
       attrs = %{
         organization_id: org.id,
-        domain: "sso.example.com"
+        domain: unique_domain("sso.example.com")
       }
 
       assert {:ok, %OrganizationCname{} = cname} = Organizations.create_cname(attrs)
-      assert cname.domain == "sso.example.com"
+      assert cname.domain == unique_domain("sso.example.com")
       assert cname.organization_id == org.id
       assert cname.verified == false
     end
@@ -93,10 +119,16 @@ defmodule Authify.OrganizationsTest do
       org2 = organization_fixture()
 
       {:ok, _} =
-        Organizations.create_cname(%{organization_id: org1.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org1.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       assert {:error, changeset} =
-               Organizations.create_cname(%{organization_id: org2.id, domain: "sso.example.com"})
+               Organizations.create_cname(%{
+                 organization_id: org2.id,
+                 domain: unique_domain("sso.example.com")
+               })
 
       assert "This domain is already in use by another organization" in errors_on(changeset).domain
     end
@@ -107,19 +139,25 @@ defmodule Authify.OrganizationsTest do
       org = organization_fixture()
 
       {:ok, cname} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "old.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("old.example.com")
+        })
 
       assert {:ok, %OrganizationCname{} = updated} =
-               Organizations.update_cname(cname, %{domain: "new.example.com"})
+               Organizations.update_cname(cname, %{domain: unique_domain("new.example.com")})
 
-      assert updated.domain == "new.example.com"
+      assert updated.domain == unique_domain("new.example.com")
     end
 
     test "returns error changeset with invalid data" do
       org = organization_fixture()
 
       {:ok, cname} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       assert {:error, %Ecto.Changeset{}} =
                Organizations.update_cname(cname, %{domain: "invalid domain"})
@@ -131,7 +169,10 @@ defmodule Authify.OrganizationsTest do
       org = organization_fixture()
 
       {:ok, cname} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       assert {:ok, %OrganizationCname{}} = Organizations.delete_cname(cname)
       assert_raise Ecto.NoResultsError, fn -> Organizations.get_cname!(cname.id) end
@@ -144,16 +185,26 @@ defmodule Authify.OrganizationsTest do
 
       # Create CNAMEs
       {:ok, cname1} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       {:ok, _cname2} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "auth.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("auth.example.com")
+        })
 
       # Set email_link_domain to first CNAME
-      Configurations.set_organization_setting(org, :email_link_domain, "sso.example.com")
+      Configurations.set_organization_setting(
+        org,
+        :email_link_domain,
+        unique_domain("sso.example.com")
+      )
 
       current = Configurations.get_organization_setting(org, :email_link_domain)
-      assert current == "sso.example.com"
+      assert current == unique_domain("sso.example.com")
 
       # Delete the CNAME that's being used
       {:ok, _} = Organizations.delete_cname(cname1)
@@ -167,69 +218,93 @@ defmodule Authify.OrganizationsTest do
       org = organization_fixture()
 
       {:ok, cname1} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       {:ok, _cname2} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "auth.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("auth.example.com")
+        })
 
       # Set email_link_domain to second CNAME
-      Configurations.set_organization_setting(org, :email_link_domain, "auth.example.com")
+      Configurations.set_organization_setting(
+        org,
+        :email_link_domain,
+        unique_domain("auth.example.com")
+      )
 
       # Delete the first CNAME
       {:ok, _} = Organizations.delete_cname(cname1)
 
       # email_link_domain should remain unchanged
       current = Configurations.get_organization_setting(org, :email_link_domain)
-      assert current == "auth.example.com"
+      assert current == unique_domain("auth.example.com")
     end
   end
 
   describe "get_allowed_domains/1" do
     test "returns subdomain when tenant_base_domain is configured" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
 
       # Set tenant base domain
       Configurations.set_global_setting(:tenant_base_domain, "authify.example.com")
 
       allowed = Organizations.get_allowed_domains(org)
 
-      assert "acme.authify.example.com" in allowed
+      assert "#{unique_slug("acme")}.authify.example.com" in allowed
     end
 
     test "includes all CNAMEs in allowed domains" do
       org = organization_fixture()
 
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       {:ok, _} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "auth.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("auth.example.com")
+        })
 
       allowed = Organizations.get_allowed_domains(org)
 
-      assert "sso.example.com" in allowed
-      assert "auth.example.com" in allowed
+      assert unique_domain("sso.example.com") in allowed
+      assert unique_domain("auth.example.com") in allowed
     end
   end
 
   describe "get_default_domain/1" do
     test "returns subdomain based on tenant_base_domain" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.example.com")
 
-      assert Organizations.get_default_domain(org) == "acme.authify.example.com"
+      assert Organizations.get_default_domain(org) == "#{unique_slug("acme")}.authify.example.com"
     end
 
     test "always uses tenant_base_domain even when CNAMEs exist" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.test")
 
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "sso.example.com"})
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.example.com")
+        })
 
       {:ok, _} =
-        Organizations.create_cname(%{organization_id: org.id, domain: "auth.example.com"})
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("auth.example.com")
+        })
 
       # Should return subdomain, NOT a CNAME
-      assert Organizations.get_default_domain(org) == "acme.authify.test"
+      assert Organizations.get_default_domain(org) == "#{unique_slug("acme")}.authify.test"
     end
   end
 
@@ -242,41 +317,55 @@ defmodule Authify.OrganizationsTest do
 
   describe "get_email_link_domain/1" do
     test "returns configured email_link_domain when set" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.example.com")
 
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "sso.acme.com"})
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.acme.com")
+        })
 
       # Set custom domain
-      Configurations.set_organization_setting(org, :email_link_domain, "sso.acme.com")
+      Configurations.set_organization_setting(
+        org,
+        :email_link_domain,
+        unique_domain("sso.acme.com")
+      )
 
-      assert Organizations.get_email_link_domain(org) == "sso.acme.com"
+      assert Organizations.get_email_link_domain(org) == unique_domain("sso.acme.com")
     end
 
     test "falls back to default subdomain when email_link_domain not set" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.example.com")
 
-      assert Organizations.get_email_link_domain(org) == "acme.authify.example.com"
+      assert Organizations.get_email_link_domain(org) ==
+               "#{unique_slug("acme")}.authify.example.com"
     end
 
     test "falls back to subdomain even when CNAMEs exist" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.test")
 
-      {:ok, _} = Organizations.create_cname(%{organization_id: org.id, domain: "sso.acme.com"})
+      {:ok, _} =
+        Organizations.create_cname(%{
+          organization_id: org.id,
+          domain: unique_domain("sso.acme.com")
+        })
 
       # Should fall back to subdomain, not CNAME
-      assert Organizations.get_email_link_domain(org) == "acme.authify.test"
+      assert Organizations.get_email_link_domain(org) == "#{unique_slug("acme")}.authify.test"
     end
 
     test "treats empty string as unset and falls back to default" do
-      org = organization_fixture(slug: "acme")
+      org = organization_fixture(slug: unique_slug("acme"))
       Configurations.set_global_setting(:tenant_base_domain, "authify.example.com")
 
       Configurations.set_organization_setting(org, :email_link_domain, "")
 
-      assert Organizations.get_email_link_domain(org) == "acme.authify.example.com"
+      assert Organizations.get_email_link_domain(org) ==
+               "#{unique_slug("acme")}.authify.example.com"
     end
   end
 end

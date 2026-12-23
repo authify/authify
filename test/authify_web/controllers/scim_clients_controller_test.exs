@@ -343,12 +343,12 @@ defmodule AuthifyWeb.ScimClientsControllerTest do
 
   describe "multi-tenant isolation" do
     test "cannot access SCIM clients from another organization", %{conn: conn} do
-      other_org = organization_fixture(name: "Other Org", slug: "other-org")
+      other_org = organization_fixture(name: "Other Org", slug: unique_slug("other-org"))
       scim_client = scim_client_fixture(organization: other_org)
 
       # Try to access show page
       assert_error_sent 404, fn ->
-        get(conn, ~p"/other-org/scim_clients/#{scim_client}")
+        get(conn, ~p"/#{other_org.slug}/scim_clients/#{scim_client}")
       end
     end
 
@@ -360,7 +360,7 @@ defmodule AuthifyWeb.ScimClientsControllerTest do
       _my_client = scim_client_fixture(organization: organization, name: "My Client")
 
       # Create client for other org
-      other_org = organization_fixture(name: "Other Org", slug: "other-org")
+      other_org = organization_fixture(name: "Other Org", slug: unique_slug("other-org"))
       _other_client = scim_client_fixture(organization: other_org, name: "Other Client")
 
       conn = get(conn, ~p"/#{organization.slug}/scim_clients")

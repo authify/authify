@@ -12,7 +12,10 @@ defmodule Authify.SCIM.EmailVerificationTest do
       organization = organization_fixture()
 
       {:ok, user} =
-        Provisioning.create_user_scim(scim_user_attrs("work@example.com"), organization.id)
+        Provisioning.create_user_scim(
+          scim_user_attrs(unique_email("work@example.com")),
+          organization.id
+        )
 
       user = Repo.preload(user, :emails)
       refute Enum.any?(user.emails, & &1.verified_at)
@@ -26,7 +29,9 @@ defmodule Authify.SCIM.EmailVerificationTest do
 
       {:ok, user} =
         Provisioning.create_user_scim(
-          scim_user_attrs("work@example.com", [%{"value" => "home@example.com", "type" => "home"}]),
+          scim_user_attrs(unique_email("work@example.com"), [
+            %{"value" => unique_email("home@example.com"), "type" => "home"}
+          ]),
           organization.id
         )
 
@@ -37,6 +42,9 @@ defmodule Authify.SCIM.EmailVerificationTest do
 
     test "marks only matching SCIM-provided emails verified in regex mode" do
       organization = organization_fixture()
+      matching_email = unique_email("alice@corp.example.com")
+      non_matching_email = unique_email("personal@other.com")
+      matching_domain = matching_email |> String.split("@") |> List.last()
 
       {:ok, _} =
         Configurations.set_organization_setting(organization, :scim_email_verification, "regex")
@@ -45,20 +53,20 @@ defmodule Authify.SCIM.EmailVerificationTest do
         Configurations.set_organization_setting(
           organization,
           :scim_email_verification_regex,
-          "@corp\\.example\\.com$"
+          "@#{Regex.escape(matching_domain)}$"
         )
 
       {:ok, user} =
         Provisioning.create_user_scim(
-          scim_user_attrs("alice@corp.example.com", [
-            %{"value" => "personal@other.com", "type" => "home"}
+          scim_user_attrs(matching_email, [
+            %{"value" => non_matching_email, "type" => "home"}
           ]),
           organization.id
         )
 
       emails = Map.new(Repo.preload(user, :emails).emails, &{&1.value, &1})
-      assert emails["alice@corp.example.com"].verified_at
-      refute emails["personal@other.com"].verified_at
+      assert emails[matching_email].verified_at
+      refute emails[non_matching_email].verified_at
     end
   end
 
@@ -70,43 +78,52 @@ defmodule Authify.SCIM.EmailVerificationTest do
         Configurations.set_organization_setting(organization, :scim_email_verification, "true")
 
       {:ok, user} =
-        Provisioning.create_user_scim(scim_user_attrs("work@example.com"), organization.id)
+        Provisioning.create_user_scim(
+          scim_user_attrs(unique_email("work@example.com")),
+          organization.id
+        )
 
       user = Repo.preload(user, :emails)
 
       {:ok, updated} =
         Provisioning.update_user_emails_scim(user, [
-          %{"value" => "work@example.com", "type" => "work", "primary" => true},
-          %{"value" => "home@example.com", "type" => "home"}
+          %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+          %{"value" => unique_email("home@example.com"), "type" => "home"}
         ])
 
       emails = Map.new(updated.emails, &{&1.value, &1})
-      assert emails["home@example.com"].verified_at
+      assert emails[unique_email("home@example.com")].verified_at
     end
 
     test "leaves newly added emails unverified when the mode is false" do
       organization = organization_fixture()
 
       {:ok, user} =
-        Provisioning.create_user_scim(scim_user_attrs("work@example.com"), organization.id)
+        Provisioning.create_user_scim(
+          scim_user_attrs(unique_email("work@example.com")),
+          organization.id
+        )
 
       user = Repo.preload(user, :emails)
 
       {:ok, updated} =
         Provisioning.update_user_emails_scim(user, [
-          %{"value" => "work@example.com", "type" => "work", "primary" => true},
-          %{"value" => "home@example.com", "type" => "home"}
+          %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true},
+          %{"value" => unique_email("home@example.com"), "type" => "home"}
         ])
 
       emails = Map.new(updated.emails, &{&1.value, &1})
-      refute emails["home@example.com"].verified_at
+      refute emails[unique_email("home@example.com")].verified_at
     end
 
     test "preserves existing verification when the mode is false" do
       organization = organization_fixture()
 
       {:ok, user} =
-        Provisioning.create_user_scim(scim_user_attrs("work@example.com"), organization.id)
+        Provisioning.create_user_scim(
+          scim_user_attrs(unique_email("work@example.com")),
+          organization.id
+        )
 
       user = Repo.preload(user, :emails)
 
@@ -114,7 +131,7 @@ defmodule Authify.SCIM.EmailVerificationTest do
 
       {:ok, updated} =
         Provisioning.update_user_emails_scim(user, [
-          %{"value" => "work@example.com", "type" => "work", "primary" => true}
+          %{"value" => unique_email("work@example.com"), "type" => "work", "primary" => true}
         ])
 
       assert hd(updated.emails).verified_at

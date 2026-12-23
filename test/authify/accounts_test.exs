@@ -417,17 +417,19 @@ defmodule Authify.AccountsTest do
     end
   end
 
+  defp valid_invitation_attrs do
+    %{
+      "email" => unique_email("invite@example.com"),
+      "role" => "user"
+    }
+  end
+
   describe "invitations" do
     setup do
       organization = organization_fixture()
       admin_user = admin_user_fixture(organization)
       %{organization: organization, admin_user: admin_user}
     end
-
-    @valid_invitation_attrs %{
-      "email" => "invite@example.com",
-      "role" => "user"
-    }
 
     @invalid_invitation_attrs %{
       "email" => "invalid-email",
@@ -506,13 +508,13 @@ defmodule Authify.AccountsTest do
       admin_user: admin
     } do
       attrs =
-        Map.merge(@valid_invitation_attrs, %{
+        Map.merge(valid_invitation_attrs(), %{
           "organization_id" => org.id,
           "invited_by_id" => admin.id
         })
 
       assert {:ok, %Invitation{} = invitation} = Invitations.create_invitation(attrs)
-      assert invitation.email == "invite@example.com"
+      assert invitation.email == attrs["email"]
       assert invitation.role == "user"
       assert invitation.organization_id == org.id
       assert invitation.invited_by_id == admin.id
@@ -539,7 +541,7 @@ defmodule Authify.AccountsTest do
       admin_user: admin
     } do
       attrs =
-        Map.merge(@valid_invitation_attrs, %{
+        Map.merge(valid_invitation_attrs(), %{
           "organization_id" => org.id,
           "invited_by_id" => admin.id
         })
@@ -557,7 +559,7 @@ defmodule Authify.AccountsTest do
       organization: org,
       admin_user: admin
     } do
-      attrs = Map.merge(@valid_invitation_attrs, %{"organization_id" => org.id})
+      attrs = Map.merge(valid_invitation_attrs(), %{"organization_id" => org.id})
 
       assert {:ok, %Invitation{} = invitation} =
                Invitations.create_invitation_and_send_email(attrs, admin)

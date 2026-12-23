@@ -632,7 +632,10 @@ defmodule AuthifyWeb.ProfileControllerTest do
 
       # Add a secondary email first
       {:ok, secondary_email} =
-        Accounts.add_email_to_user(user, %{"value" => "secondary@example.com", "type" => "home"})
+        Accounts.add_email_to_user(user, %{
+          "value" => unique_email("secondary@example.com"),
+          "type" => "home"
+        })
 
       conn = delete(conn, ~p"/#{org.slug}/profile/emails/#{secondary_email.id}")
 
@@ -669,7 +672,7 @@ defmodule AuthifyWeb.ProfileControllerTest do
       # Add and verify a secondary email
       {:ok, secondary_email} =
         Accounts.add_email_to_user(user, %{
-          "value" => "secondary-primary@example.com",
+          "value" => unique_email("secondary-primary@example.com"),
           "type" => "home"
         })
 
@@ -699,7 +702,10 @@ defmodule AuthifyWeb.ProfileControllerTest do
 
       # Add a secondary email (unverified)
       {:ok, unverified_email} =
-        Accounts.add_email_to_user(user, %{"value" => "unverified@example.com", "type" => "home"})
+        Accounts.add_email_to_user(user, %{
+          "value" => unique_email("unverified@example.com"),
+          "type" => "home"
+        })
 
       conn = post(conn, ~p"/#{org.slug}/profile/emails/#{unverified_email.id}/set-primary")
 
@@ -717,7 +723,10 @@ defmodule AuthifyWeb.ProfileControllerTest do
 
       # Add an unverified email
       {:ok, unverified_email} =
-        Accounts.add_email_to_user(user, %{"value" => "verify-me@example.com", "type" => "work"})
+        Accounts.add_email_to_user(user, %{
+          "value" => unique_email("verify-me@example.com"),
+          "type" => "work"
+        })
 
       conn =
         post(conn, ~p"/#{org.slug}/profile/emails/#{unverified_email.id}/resend-verification")
@@ -741,7 +750,7 @@ defmodule AuthifyWeb.ProfileControllerTest do
       # Add and verify a secondary email
       {:ok, email} =
         Accounts.add_email_to_user(user, %{
-          "value" => "already-verified@example.com",
+          "value" => unique_email("already-verified@example.com"),
           "type" => "work"
         })
 

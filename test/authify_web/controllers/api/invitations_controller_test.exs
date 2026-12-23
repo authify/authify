@@ -11,7 +11,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
     # Create some test invitations
     {:ok, invitation1} =
       Authify.Invitations.create_invitation(%{
-        "email" => "pending@example.com",
+        "email" => unique_email("pending@example.com"),
         "role" => "user",
         "organization_id" => organization.id,
         "invited_by_id" => admin_user.id
@@ -19,7 +19,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
 
     {:ok, invitation2} =
       Authify.Invitations.create_invitation(%{
-        "email" => "admin-invite@example.com",
+        "email" => unique_email("admin-invite@example.com"),
         "role" => "admin",
         "organization_id" => organization.id,
         "invited_by_id" => admin_user.id
@@ -226,7 +226,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
     test "creates invitation with valid data", %{conn: conn, organization: organization} do
       invitation_attrs = %{
         "invitation" => %{
-          "email" => "newuser@example.com",
+          "email" => unique_email("newuser@example.com"),
           "role" => "user"
         }
       }
@@ -240,7 +240,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
                }
              } = json_response(conn, 201)
 
-      assert attributes["email"] == "newuser@example.com"
+      assert attributes["email"] == unique_email("newuser@example.com")
       assert attributes["role"] == "user"
       refute Map.has_key?(attributes, "token")
     end
@@ -253,7 +253,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
 
       invitation_attrs = %{
         "invitation" => %{
-          "email" => "blocked@example.com",
+          "email" => unique_email("blocked@example.com"),
           "role" => "user"
         }
       }
@@ -271,7 +271,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
     test "creates admin invitation", %{conn: conn, organization: organization} do
       invitation_attrs = %{
         "invitation" => %{
-          "email" => "newadmin@example.com",
+          "email" => unique_email("newadmin@example.com"),
           "role" => "admin"
         }
       }
@@ -284,7 +284,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
                }
              } = json_response(conn, 201)
 
-      assert attributes["email"] == "newadmin@example.com"
+      assert attributes["email"] == unique_email("newadmin@example.com")
       assert attributes["role"] == "admin"
     end
 
@@ -311,7 +311,7 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
     test "returns validation errors for invalid role", %{conn: conn, organization: organization} do
       invalid_attrs = %{
         "invitation" => %{
-          "email" => "valid@example.com",
+          "email" => unique_email("valid@example.com"),
           "role" => "invalid_role"
         }
       }

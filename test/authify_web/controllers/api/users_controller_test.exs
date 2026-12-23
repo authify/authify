@@ -155,7 +155,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "newuser@example.com", "primary" => true, "type" => "work"}
+            %{"value" => unique_email("newuser@example.com"), "primary" => true, "type" => "work"}
           ],
           "first_name" => "New",
           "last_name" => "User",
@@ -173,7 +173,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
                }
              } = json_response(conn, 201)
 
-      assert attributes["primary_email"] == "newuser@example.com"
+      assert attributes["primary_email"] == unique_email("newuser@example.com")
 
       assert attributes["first_name"] == "New"
       assert attributes["last_name"] == "User"
@@ -186,7 +186,11 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "nousername@example.com", "primary" => true, "type" => "work"}
+            %{
+              "value" => unique_email("nousername@example.com"),
+              "primary" => true,
+              "type" => "work"
+            }
           ],
           "first_name" => "No",
           "last_name" => "Username",
@@ -214,7 +218,11 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "suppliedname@example.com", "primary" => true, "type" => "work"}
+            %{
+              "value" => unique_email("suppliedname@example.com"),
+              "primary" => true,
+              "type" => "work"
+            }
           ],
           "first_name" => "Sup",
           "last_name" => "Named",
@@ -237,7 +245,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "badname@example.com", "primary" => true, "type" => "work"}
+            %{"value" => unique_email("badname@example.com"), "primary" => true, "type" => "work"}
           ],
           "first_name" => "Bad",
           "last_name" => "Name",
@@ -266,7 +274,11 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "verify-api@example.com", "primary" => true, "type" => "work"}
+            %{
+              "value" => unique_email("verify-api@example.com"),
+              "primary" => true,
+              "type" => "work"
+            }
           ],
           "first_name" => "Veri",
           "last_name" => "Fy",
@@ -320,7 +332,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       invalid_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "valid@example.com", "primary" => true}
+            %{"value" => unique_email("valid@example.com"), "primary" => true}
           ],
           "password" => "short"
         }
@@ -347,7 +359,7 @@ defmodule AuthifyWeb.API.UsersControllerTest do
       user_attrs = %{
         "user" => %{
           "emails" => [
-            %{"value" => "newuser@example.com", "primary" => true}
+            %{"value" => unique_email("newuser@example.com"), "primary" => true}
           ],
           "first_name" => "New",
           "last_name" => "User",

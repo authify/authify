@@ -39,13 +39,13 @@ defmodule Authify.SCIM.QueryFilterTest do
 
       {:ok, matching_user} =
         Provisioning.create_user_scim(
-          scim_user_attrs(email: "match@example.com"),
+          scim_user_attrs(email: unique_email("match@example.com")),
           organization.id
         )
 
       {:ok, _other_user} =
         Provisioning.create_user_scim(
-          scim_user_attrs(email: "other@example.com"),
+          scim_user_attrs(email: unique_email("other@example.com")),
           organization.id
         )
 
@@ -55,7 +55,11 @@ defmodule Authify.SCIM.QueryFilterTest do
         )
 
       {:ok, filtered_query} =
-        QueryFilter.apply_filter(base_query, {:eq, "emails.value", "match@example.com"}, :user)
+        QueryFilter.apply_filter(
+          base_query,
+          {:eq, "emails.value", unique_email("match@example.com")},
+          :user
+        )
 
       result_ids = Repo.all(filtered_query) |> Enum.map(& &1.id)
       assert result_ids == [matching_user.id]

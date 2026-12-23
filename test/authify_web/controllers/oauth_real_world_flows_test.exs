@@ -21,12 +21,12 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
       # Step 1: Organization admin signs up their organization
       org_attrs = %{
         "name" => "Acme Corporation",
-        "slug" => "acme-corp",
+        "slug" => unique_slug("acme-corp"),
         "domain" => "acme.example.com"
       }
 
       user_attrs = %{
-        "email" => "admin@acme.example.com",
+        "email" => unique_email("admin@acme.example.com"),
         "password" => "SecureP@ssw0rd!",
         "password_confirmation" => "SecureP@ssw0rd!",
         "first_name" => "Admin",
@@ -37,9 +37,9 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
         Authify.Accounts.create_organization_with_admin(org_attrs, user_attrs)
 
       admin = Authify.Repo.preload(admin, :emails)
-      assert organization.slug == "acme-corp"
+      assert organization.slug == unique_slug("acme-corp")
       assert admin.role == "admin"
-      assert User.get_primary_email_value(admin) == "admin@acme.example.com"
+      assert User.get_primary_email_value(admin) == unique_email("admin@acme.example.com")
 
       # Step 2: Admin creates an OAuth application
       app_attrs = %{
@@ -61,13 +61,13 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
       # Step 3: Admin invites a regular user
       {:ok, invitation} =
         Authify.Invitations.create_invitation(%{
-          "email" => "employee@acme.example.com",
+          "email" => unique_email("employee@acme.example.com"),
           "role" => "user",
           "organization_id" => organization.id,
           "invited_by_id" => admin.id
         })
 
-      assert invitation.email == "employee@acme.example.com"
+      assert invitation.email == unique_email("employee@acme.example.com")
 
       # Step 4: User accepts invitation and creates account
       {:ok, user} =
@@ -78,7 +78,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
           "password_confirmation" => "SecureP@ssw0rd!"
         })
 
-      assert User.get_primary_email_value(user) == "employee@acme.example.com"
+      assert User.get_primary_email_value(user) == unique_email("employee@acme.example.com")
       assert user.first_name == "John"
 
       # Step 5: User initiates OAuth authorization flow
@@ -161,7 +161,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
 
       userinfo = json_response(conn, 200)
       assert userinfo["sub"] == to_string(user.id)
-      assert userinfo["email"] == "employee@acme.example.com"
+      assert userinfo["email"] == unique_email("employee@acme.example.com")
       assert userinfo["given_name"] == "John"
       assert userinfo["family_name"] == "Employee"
       assert userinfo["name"] == "John Employee"
@@ -172,7 +172,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
       decoded_payload = payload |> Base.url_decode64!(padding: false) |> Jason.decode!()
 
       assert decoded_payload["sub"] == to_string(user.id)
-      assert decoded_payload["email"] == "employee@acme.example.com"
+      assert decoded_payload["email"] == unique_email("employee@acme.example.com")
       assert decoded_payload["aud"] == oauth_app.client_id
     end
   end
@@ -631,7 +631,7 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
 
       new_user_attrs = %{
         "user" => %{
-          "email" => "newuser@example.com",
+          "email" => unique_email("newuser@example.com"),
           "first_name" => "New",
           "last_name" => "User",
           "username" => "newuser",
@@ -644,7 +644,9 @@ defmodule AuthifyWeb.OAuthRealWorldFlowsTest do
       create_conn = post(create_conn, ~p"/#{org.slug}/api/users", new_user_attrs)
       create_response = json_response(create_conn, 201)
 
-      assert create_response["data"]["attributes"]["primary_email"] == "newuser@example.com"
+      assert create_response["data"]["attributes"]["primary_email"] ==
+               unique_email("newuser@example.com")
+
       assert create_response["data"]["id"]
     end
   end

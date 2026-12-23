@@ -51,7 +51,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       user_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => "newuser",
-        "emails" => [%{"value" => "newuser@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("newuser@example.com"), "primary" => true}],
         "active" => true
       }
 
@@ -93,7 +93,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       update_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "updated@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("updated@example.com"), "primary" => true}],
         "active" => true
       }
 
@@ -205,7 +205,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       update_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "updated@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("updated@example.com"), "primary" => true}],
         "active" => true
       }
 
@@ -230,7 +230,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       update_params = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "updated@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("updated@example.com"), "primary" => true}],
         "active" => true
       }
 
@@ -333,7 +333,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       update1 = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "client1@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("client1@example.com"), "primary" => true}],
         "active" => true
       }
 
@@ -358,7 +358,7 @@ defmodule AuthifyWeb.SCIM.ETagTest do
       update2 = %{
         "schemas" => ["urn:ietf:params:scim:schemas:core:2.0:User"],
         "userName" => user.username,
-        "emails" => [%{"value" => "client2@example.com", "primary" => true}],
+        "emails" => [%{"value" => unique_email("client2@example.com"), "primary" => true}],
         "active" => true
       }
 

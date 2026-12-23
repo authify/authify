@@ -1,5 +1,5 @@
 defmodule Authify.ConfigurationsTest do
-  use Authify.DataCase, async: true
+  use Authify.DataCase, async: false
 
   alias Authify.Configurations
   alias Authify.Configurations.Schemas.Global

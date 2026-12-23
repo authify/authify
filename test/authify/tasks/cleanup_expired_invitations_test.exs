@@ -17,7 +17,7 @@ defmodule Authify.Tasks.CleanupExpiredInvitationsTest do
 
       {:ok, old_invitation} =
         Authify.Invitations.create_invitation(%{
-          "email" => "old@example.com",
+          "email" => unique_email("old@example.com"),
           "role" => "user",
           "organization_id" => org.id,
           "invited_by_id" => inviter.id,
@@ -29,7 +29,7 @@ defmodule Authify.Tasks.CleanupExpiredInvitationsTest do
 
       {:ok, recent_invitation} =
         Authify.Invitations.create_invitation(%{
-          "email" => "recent@example.com",
+          "email" => unique_email("recent@example.com"),
           "role" => "user",
           "organization_id" => org.id,
           "invited_by_id" => inviter.id,
@@ -42,7 +42,7 @@ defmodule Authify.Tasks.CleanupExpiredInvitationsTest do
       # Create an accepted invitation that's expired (should NOT be deleted)
       {:ok, accepted_invitation} =
         Authify.Invitations.create_invitation(%{
-          "email" => "accepted@example.com",
+          "email" => unique_email("accepted@example.com"),
           "role" => "user",
           "organization_id" => org.id,
           "invited_by_id" => inviter.id,

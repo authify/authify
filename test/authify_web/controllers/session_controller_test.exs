@@ -197,7 +197,7 @@ defmodule AuthifyWeb.SessionControllerTest do
     test "shows error with invalid organization", %{conn: conn} do
       login_params = %{
         "organization_slug" => "nonexistent",
-        "email" => "john@test.com",
+        "email" => unique_email("john@test.com"),
         "password" => "SecureP@ssw0rd!"
       }
 
@@ -243,7 +243,7 @@ defmodule AuthifyWeb.SessionControllerTest do
 
       login_params = %{
         "organization_slug" => slug,
-        "email" => "nonexistent@test.com",
+        "email" => unique_email("nonexistent@test.com"),
         "password" => "SecureP@ssw0rd!"
       }
 

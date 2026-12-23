@@ -24,7 +24,7 @@ defmodule AuthifyWeb.MfaControllerTest do
     user_attrs = %{
       "first_name" => "John",
       "last_name" => "Doe",
-      "email" => "john@test.com",
+      "email" => unique_email("john@test.com"),
       "password" => "SecureP@ssw0rd!",
       "password_confirmation" => "SecureP@ssw0rd!"
     }
