@@ -17,6 +17,12 @@ defmodule AuthifyWeb.SAMLIntegrationTest do
     # Authify must have a signing certificate before it will sign assertions
     certificate_fixture(%{organization: org})
 
+    {:ok, _signing_cert} =
+      Authify.Certificates.generate_saml_signing_certificate(org, %{
+        "name" => "Integration Signing Certificate",
+        "is_active" => true
+      })
+
     # SAMLServiceProvider.new/1 generates an RSA key pair, self-signed cert,
     # and registers the SP in the database for this org.
     sp = SAMLServiceProvider.new(org)

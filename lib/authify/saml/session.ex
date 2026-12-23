@@ -44,6 +44,9 @@ defmodule Authify.SAML.Session do
     |> maybe_force_user_id_nil(attrs)
     |> put_default_expires_at()
     |> unique_constraint(:session_id)
+    |> unique_constraint(:request_id,
+      name: :saml_sessions_service_provider_id_request_id_index
+    )
     |> foreign_key_constraint(:user_id)
     |> foreign_key_constraint(:service_provider_id)
   end

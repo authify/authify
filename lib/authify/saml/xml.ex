@@ -5,7 +5,11 @@ defmodule Authify.SAML.XML do
 
   import SweetXml
   alias Authify.Accounts.User
-  alias Authify.SAML.{ServiceProvider, Session}
+  alias Authify.SAML.{ServiceProvider, Session, XMLSignature}
+
+  @max_saml_bytes 1_048_576
+  @max_encoded_saml_bytes 2_097_152
+  @saml_size_error "SAML request exceeds maximum size"
 
   defguardp is_empty_list(list) when list == []
 
@@ -33,6 +37,12 @@ defmodule Authify.SAML.XML do
   rescue
     error ->
       {:error, "Failed to parse SAML AuthnRequest: #{inspect(error)}"}
+  catch
+    :exit, reason ->
+      {:error, "Failed to parse SAML AuthnRequest: #{inspect(reason)}"}
+
+    :throw, reason ->
+      {:error, "Failed to parse SAML AuthnRequest: #{inspect(reason)}"}
   end
 
   def parse_authn_request(nil), do: {:error, "SAML request cannot be empty"}
@@ -59,9 +69,57 @@ defmodule Authify.SAML.XML do
   rescue
     error ->
       {:error, "Failed to parse SAML LogoutRequest: #{inspect(error)}"}
+  catch
+    :exit, reason ->
+      {:error, "Failed to parse SAML LogoutRequest: #{inspect(reason)}"}
+
+    :throw, reason ->
+      {:error, "Failed to parse SAML LogoutRequest: #{inspect(reason)}"}
   end
 
   def parse_logout_request(nil), do: {:error, "SAML logout request cannot be empty"}
+
+  @doc """
+  Verifies the signature on an incoming SAML AuthnRequest when the service
+  provider requires signed requests (`sign_requests: true`).
+
+  Returns `:ok` when the provider does not require signed requests. Otherwise
+  the request must contain a valid XML signature made by the certificate
+  configured on the service provider, covering the request root element.
+  """
+  def verify_request_signature(saml_request_data, %ServiceProvider{} = service_provider) do
+    verify_request_signature(saml_request_data, service_provider, [])
+  end
+
+  def verify_request_signature(
+        _saml_request_data,
+        %ServiceProvider{sign_requests: false},
+        _options
+      ) do
+    :ok
+  end
+
+  def verify_request_signature(
+        _saml_request_data,
+        %ServiceProvider{sign_requests: true, certificate: certificate},
+        _options
+      )
+      when certificate in [nil, ""] do
+    {:error,
+     "Invalid SAML request signature: service provider requires signed requests but has no certificate configured"}
+  end
+
+  def verify_request_signature(
+        saml_request_data,
+        %ServiceProvider{sign_requests: true, certificate: certificate},
+        options
+      ) do
+    if redirect_signature_present?(options) do
+      verify_redirect_request_signature(certificate, options)
+    else
+      verify_embedded_request_signature(saml_request_data, certificate)
+    end
+  end
 
   @doc """
   Generate a SAML Response with Assertion, optionally signed.
@@ -84,45 +142,49 @@ defmodule Authify.SAML.XML do
     # Response). When sign_assertions is false, issue an unsigned assertion.
     assertion_xml = build_assertion(session, sp, user, assertion_id, issuer_url, now, expires_at)
 
-    assertion =
-      if sign_assertion?(sp, options) do
-        case get_signing_certificate_struct(sp.organization_id) do
-          %Authify.Accounts.Certificate{} = cert ->
-            case Authify.SAML.XMLSignature.sign_xml(assertion_xml, cert,
-                   reference_uri: "#" <> assertion_id,
-                   insertion_point: :after_issuer
-                 ) do
-              {:ok, signed_assertion} ->
-                signed_assertion
+    with {:ok, assertion} <-
+           sign_assertion(assertion_xml, assertion_id, sp, options) do
+      saml_response = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                       ID="#{xml_escape(response_id)}"
+                       InResponseTo="#{xml_escape(session.request_id)}"
+                       IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                       Destination="#{xml_escape(sp.acs_url)}"
+                       Version="2.0">
+        <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
+        <saml2p:Status>
+          <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+        </saml2p:Status>
+        #{assertion}
+      </saml2p:Response>
+      """
 
-              {:error, reason} ->
-                {:error, "Failed to sign SAML assertion: #{reason}"}
-            end
+      {:ok, String.trim(saml_response)}
+    end
+  end
 
-          nil ->
-            assertion_xml
-        end
-      else
-        assertion_xml
+  defp sign_assertion(assertion_xml, assertion_id, %ServiceProvider{} = sp, options) do
+    if sign_assertion?(sp, options) do
+      case get_signing_certificate_struct(sp.organization_id) do
+        %Authify.Accounts.Certificate{} = cert ->
+          case XMLSignature.sign_xml(assertion_xml, cert,
+                 reference_uri: "#" <> assertion_id,
+                 insertion_point: :after_issuer
+               ) do
+            {:ok, signed_assertion} ->
+              {:ok, signed_assertion}
+
+            {:error, reason} ->
+              {:error, "Failed to sign SAML assertion: #{reason}"}
+          end
+
+        nil ->
+          {:ok, assertion_xml}
       end
-
-    saml_response = """
-    <?xml version="1.0" encoding="UTF-8"?>
-    <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                     ID="#{response_id}"
-                     InResponseTo="#{session.request_id}"
-                     IssueInstant="#{DateTime.to_iso8601(now)}"
-                     Destination="#{sp.acs_url}"
-                     Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
-      <saml2p:Status>
-        <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
-      </saml2p:Status>
-      #{assertion}
-    </saml2p:Response>
-    """
-
-    {:ok, String.trim(saml_response)}
+    else
+      {:ok, assertion_xml}
+    end
   end
 
   # Build the (unsigned) SAML assertion element. Signing, if requested, is applied
@@ -140,26 +202,26 @@ defmodule Authify.SAML.XML do
 
     """
     <saml2:Assertion xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                     ID="#{assertion_id}"
-                     IssueInstant="#{DateTime.to_iso8601(now)}"
+                     ID="#{xml_escape(assertion_id)}"
+                     IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
                      Version="2.0">
-      <saml2:Issuer>#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer>#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2:Subject>
-        <saml2:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{session.subject_id}</saml2:NameID>
+        <saml2:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{xml_escape(session.subject_id)}</saml2:NameID>
         <saml2:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-          <saml2:SubjectConfirmationData InResponseTo="#{session.request_id}"
-                                         NotOnOrAfter="#{DateTime.to_iso8601(expires_at)}"
-                                         Recipient="#{sp.acs_url}"/>
+          <saml2:SubjectConfirmationData InResponseTo="#{xml_escape(session.request_id)}"
+                                         NotOnOrAfter="#{xml_escape(DateTime.to_iso8601(expires_at))}"
+                                         Recipient="#{xml_escape(sp.acs_url)}"/>
         </saml2:SubjectConfirmation>
       </saml2:Subject>
-      <saml2:Conditions NotBefore="#{DateTime.to_iso8601(now)}"
-                        NotOnOrAfter="#{DateTime.to_iso8601(expires_at)}">
+      <saml2:Conditions NotBefore="#{xml_escape(DateTime.to_iso8601(now))}"
+                        NotOnOrAfter="#{xml_escape(DateTime.to_iso8601(expires_at))}">
         <saml2:AudienceRestriction>
-          <saml2:Audience>#{sp.entity_id}</saml2:Audience>
+          <saml2:Audience>#{xml_escape(sp.entity_id)}</saml2:Audience>
         </saml2:AudienceRestriction>
       </saml2:Conditions>
-      <saml2:AuthnStatement AuthnInstant="#{DateTime.to_iso8601(now)}"
-                            SessionIndex="#{session.session_id}">
+      <saml2:AuthnStatement AuthnInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                            SessionIndex="#{xml_escape(session.session_id)}">
         <saml2:AuthnContext>
           <saml2:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml2:AuthnContextClassRef>
         </saml2:AuthnContext>
@@ -189,12 +251,12 @@ defmodule Authify.SAML.XML do
     saml_response = """
     <?xml version="1.0" encoding="UTF-8"?>
     <saml2p:LogoutResponse xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                           ID="#{response_id}"
-                           InResponseTo="#{logout_request.request_id}"
-                           IssueInstant="#{DateTime.to_iso8601(now)}"
-                           Destination="#{destination}"
+                           ID="#{xml_escape(response_id)}"
+                           InResponseTo="#{xml_escape(logout_request.request_id)}"
+                           IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                           Destination="#{xml_escape(destination)}"
                            Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2p:Status>
         <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
       </saml2p:Status>
@@ -218,14 +280,14 @@ defmodule Authify.SAML.XML do
     saml_request = """
     <?xml version="1.0" encoding="UTF-8"?>
     <saml2p:LogoutRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                          ID="#{request_id}"
-                          IssueInstant="#{DateTime.to_iso8601(now)}"
-                          Destination="#{destination}"
+                          ID="#{xml_escape(request_id)}"
+                          IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                          Destination="#{xml_escape(destination)}"
                           Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2:NameID xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                    Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{session.subject_id}</saml2:NameID>
-      <saml2p:SessionIndex>#{session.session_id}</saml2p:SessionIndex>
+                    Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{xml_escape(session.subject_id)}</saml2:NameID>
+      <saml2p:SessionIndex>#{xml_escape(session.session_id)}</saml2p:SessionIndex>
     </saml2p:LogoutRequest>
     """
 
@@ -248,7 +310,7 @@ defmodule Authify.SAML.XML do
     metadata = """
     <?xml version="1.0" encoding="UTF-8"?>
     <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
-                         entityID="#{issuer_url}">
+                         entityID="#{xml_escape(issuer_url)}">
       <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
         <md:KeyDescriptor use="signing">
           <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
@@ -259,13 +321,13 @@ defmodule Authify.SAML.XML do
         </md:KeyDescriptor>
         <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>
         <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-                                Location="#{sso_url}"/>
+                                Location="#{xml_escape(sso_url)}"/>
         <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-                                Location="#{sso_url}"/>
+                                Location="#{xml_escape(sso_url)}"/>
         <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-                                Location="#{slo_url}"/>
+                                Location="#{xml_escape(slo_url)}"/>
         <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-                                Location="#{slo_url}"/>
+                                Location="#{xml_escape(slo_url)}"/>
       </md:IDPSSODescriptor>
     </md:EntityDescriptor>
     """
@@ -274,6 +336,191 @@ defmodule Authify.SAML.XML do
   end
 
   # Private helper functions
+
+  defp redirect_signature_present?(options) do
+    not is_nil(Keyword.get(options, :sig_alg)) or not is_nil(Keyword.get(options, :signature))
+  end
+
+  defp verify_embedded_request_signature(saml_request_data, certificate) do
+    with {:ok, xml} <- decode_saml_data(saml_request_data),
+         {:ok, true} <- XMLSignature.verify_signature(xml, certificate, require_root: true) do
+      :ok
+    else
+      {:ok, false} ->
+        {:error, "Invalid SAML request signature"}
+
+      {:error, reason} when is_binary(reason) ->
+        {:error, "Invalid SAML request signature: #{reason}"}
+
+      {:error, _reason} ->
+        {:error, "Invalid SAML request signature"}
+    end
+  end
+
+  defp verify_redirect_request_signature(certificate, options) do
+    case do_verify_redirect_request_signature(certificate, options) do
+      :ok ->
+        :ok
+
+      {:error, "Invalid SAML request signature" <> _rest = message} ->
+        {:error, message}
+
+      {:error, reason} when is_binary(reason) ->
+        {:error, "Invalid SAML request signature: #{reason}"}
+
+      {:error, _reason} ->
+        {:error, "Invalid SAML request signature"}
+    end
+  end
+
+  defp do_verify_redirect_request_signature(certificate, options) do
+    sig_alg = Keyword.get(options, :sig_alg)
+    signature = Keyword.get(options, :signature)
+    raw_query = Keyword.get(options, :raw_query)
+
+    with :ok <- ensure_redirect_signature_params(sig_alg, signature),
+         {:ok, signed_data} <- build_redirect_signed_data(options),
+         {:ok, signature_b64} <- redirect_signature_value(raw_query, signature) do
+      XMLSignature.verify_redirect_signature(signed_data, sig_alg, signature_b64, certificate)
+    end
+  end
+
+  defp ensure_redirect_signature_params(sig_alg, signature) do
+    cond do
+      not is_binary(sig_alg) or sig_alg == "" ->
+        {:error, "missing SigAlg parameter"}
+
+      not is_binary(signature) or signature == "" ->
+        {:error, "missing Signature parameter"}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp build_redirect_signed_data(options) do
+    raw_query = Keyword.get(options, :raw_query)
+    saml_request = Keyword.get(options, :saml_request)
+    relay_state = Keyword.get(options, :relay_state)
+    sig_alg = Keyword.get(options, :sig_alg)
+
+    with {:ok, raw_saml_request} <-
+           raw_parameter(raw_query, "SAMLRequest", saml_request, "SAMLRequest"),
+         :ok <- ensure_present(raw_saml_request, "SAMLRequest"),
+         :ok <- validate_signed_value(raw_saml_request, saml_request, "SAMLRequest"),
+         {:ok, raw_sig_alg} <- raw_parameter(raw_query, "SigAlg", sig_alg, "SigAlg"),
+         :ok <- ensure_present(raw_sig_alg, "SigAlg"),
+         {:ok, raw_relay_state} <-
+           raw_parameter(raw_query, "RelayState", relay_state, "RelayState"),
+         :ok <- validate_signed_relay_state(raw_relay_state, relay_state) do
+      case raw_relay_state do
+        value when is_binary(value) ->
+          {:ok, "SAMLRequest=#{raw_saml_request}&RelayState=#{value}&SigAlg=#{raw_sig_alg}"}
+
+        nil ->
+          {:ok, "SAMLRequest=#{raw_saml_request}&SigAlg=#{raw_sig_alg}"}
+      end
+    end
+  end
+
+  defp ensure_present(value, _name) when is_binary(value) and value != "", do: :ok
+  defp ensure_present(_value, name), do: {:error, "missing #{name} parameter"}
+
+  defp validate_signed_value(raw_value, expected_value, name) do
+    decoded = decode_query_component(raw_value)
+
+    if is_nil(expected_value) or decoded == expected_value do
+      :ok
+    else
+      {:error, "signed #{name} parameter does not match request"}
+    end
+  end
+
+  defp validate_signed_relay_state(raw_value, expected_value) do
+    decoded = if is_binary(raw_value), do: decode_query_component(raw_value), else: nil
+
+    if decoded == expected_value do
+      :ok
+    else
+      {:error, "signed RelayState parameter does not match request"}
+    end
+  end
+
+  defp raw_parameter(nil, _key, value, name) when is_binary(value) do
+    {:ok, URI.encode_www_form(value)}
+  rescue
+    _error -> {:error, "invalid #{name} parameter"}
+  catch
+    _, _ -> {:error, "invalid #{name} parameter"}
+  end
+
+  defp raw_parameter(nil, _key, nil, _name), do: {:ok, nil}
+
+  defp raw_parameter(raw_query, key, _fallback, name) when is_binary(raw_query) do
+    values =
+      raw_query
+      |> String.split("&", trim: false)
+      |> Enum.flat_map(fn pair ->
+        case String.split(pair, "=", parts: 2) do
+          [raw_key, raw_value] ->
+            if decode_query_component(raw_key) == key, do: [raw_value], else: []
+
+          [raw_key] ->
+            if decode_query_component(raw_key) == key, do: [""], else: []
+
+          _ ->
+            []
+        end
+      end)
+
+    case values do
+      [] -> {:ok, nil}
+      [value] -> {:ok, value}
+      _ -> {:error, "duplicate #{name} parameter"}
+    end
+  end
+
+  defp decode_query_component(value) when is_binary(value) do
+    URI.decode_www_form(value)
+  rescue
+    _error -> value
+  catch
+    _, _ -> value
+  end
+
+  defp redirect_signature_value(raw_query, fallback) do
+    if is_binary(raw_query) do
+      case raw_parameter(raw_query, "Signature", nil, "Signature") do
+        {:ok, value} when is_binary(value) and value != "" ->
+          {:ok, decode_query_component(value)}
+
+        {:ok, _value} ->
+          {:error, "missing Signature parameter"}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      if is_binary(fallback) and fallback != "" do
+        {:ok, fallback}
+      else
+        {:error, "missing Signature parameter"}
+      end
+    end
+  end
+
+  defp xml_escape(value) when is_nil(value), do: ""
+
+  defp xml_escape(value) when is_binary(value) do
+    value
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+    |> String.replace("'", "&apos;")
+  end
+
+  defp xml_escape(value), do: xml_escape(to_string(value))
 
   defp parse_authn_request_xml(xml) do
     xml
@@ -341,27 +588,133 @@ defmodule Authify.SAML.XML do
   end
 
   defp looks_like_base64?(data) do
-    String.match?(data, ~r/^[A-Za-z0-9+\/]+=*$/) and String.length(data) > 50
+    normalized = String.replace(data, ~r/\s+/, "")
+
+    String.match?(normalized, ~r/^[A-Za-z0-9+\/]+=*$/) and String.length(normalized) > 50
   end
 
   defp decode_base64_saml(data) do
-    with {:ok, decoded} <- Base.decode64(data),
-         true <- String.contains?(decoded, "<") do
-      {:ok, decoded}
-    else
-      :error ->
-        {:error, "Invalid Base64 encoding"}
+    normalized = String.replace(data, ~r/\s+/, "")
 
-      false ->
-        {:error, "Decoded data is not valid XML"}
+    if byte_size(normalized) > @max_encoded_saml_bytes do
+      {:error, @saml_size_error}
+    else
+      with {:ok, decoded} <- Base.decode64(normalized),
+           {:ok, xml} <- decode_decoded_saml(decoded) do
+        {:ok, xml}
+      else
+        :error ->
+          {:error, "Invalid Base64 encoding"}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp decode_decoded_saml(decoded) do
+    decoded = strip_utf8_bom(decoded)
+
+    cond do
+      byte_size(decoded) > @max_saml_bytes ->
+        {:error, @saml_size_error}
+
+      String.starts_with?(String.trim_leading(decoded), "<") ->
+        {:ok, decoded}
+
+      true ->
+        case inflate_saml(decoded) do
+          {:ok, inflated} ->
+            inflated = strip_utf8_bom(inflated)
+
+            cond do
+              byte_size(inflated) > @max_saml_bytes ->
+                {:error, @saml_size_error}
+
+              String.starts_with?(String.trim_leading(inflated), "<") ->
+                {:ok, inflated}
+
+              true ->
+                {:error, "Decoded data is not valid XML"}
+            end
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+    end
+  end
+
+  defp strip_utf8_bom(<<"\xEF\xBB\xBF", rest::binary>>), do: rest
+  defp strip_utf8_bom(data), do: data
+
+  defp inflate_saml(data) do
+    case inflate_with_window_bits(data, -15) do
+      {:ok, inflated} ->
+        {:ok, inflated}
+
+      {:error, :too_large} ->
+        {:error, @saml_size_error}
+
+      {:error, _reason} ->
+        case inflate_with_window_bits(data, 15) do
+          {:ok, inflated} -> {:ok, inflated}
+          {:error, :too_large} -> {:error, @saml_size_error}
+          {:error, _reason} -> {:error, "Failed to inflate SAML request"}
+        end
+    end
+  end
+
+  defp inflate_with_window_bits(data, window_bits) do
+    z = :zlib.open()
+
+    try do
+      :zlib.inflateInit(z, window_bits)
+
+      case inflate_bounded(z, data, <<>>, @max_saml_bytes) do
+        {:ok, inflated} ->
+          :zlib.inflateEnd(z)
+          {:ok, inflated}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    after
+      :zlib.close(z)
+    end
+  rescue
+    _error -> {:error, "invalid deflated data"}
+  catch
+    _kind, _reason -> {:error, "invalid deflated data"}
+  end
+
+  defp inflate_bounded(_z, _data, acc, limit) when byte_size(acc) > limit,
+    do: {:error, :too_large}
+
+  defp inflate_bounded(z, data, acc, limit) do
+    case :zlib.safeInflate(z, data) do
+      {:finished, output} ->
+        inflated = acc <> IO.iodata_to_binary(output)
+        if byte_size(inflated) > limit, do: {:error, :too_large}, else: {:ok, inflated}
+
+      {:continue, output} ->
+        inflated = acc <> IO.iodata_to_binary(output)
+
+        if byte_size(inflated) > limit,
+          do: {:error, :too_large},
+          else: inflate_bounded(z, [], inflated, limit)
     end
   end
 
   defp validate_xml_data(data) do
-    if String.contains?(data, "<") do
-      {:ok, data}
-    else
-      {:error, "Data is neither valid Base64 nor XML"}
+    cond do
+      byte_size(data) > @max_saml_bytes ->
+        {:error, @saml_size_error}
+
+      String.contains?(data, "<") ->
+        {:ok, data}
+
+      true ->
+        {:error, "Data is neither valid Base64 nor XML"}
     end
   end
 
@@ -380,11 +733,11 @@ defmodule Authify.SAML.XML do
             values when is_list(values) and not is_empty_list(values) ->
               attribute_values =
                 Enum.map_join(values, "\n              ", fn value ->
-                  "<saml2:AttributeValue>#{Phoenix.HTML.html_escape(to_string(value)) |> Phoenix.HTML.safe_to_string()}</saml2:AttributeValue>"
+                  "<saml2:AttributeValue>#{xml_escape(value)}</saml2:AttributeValue>"
                 end)
 
               """
-              <saml2:Attribute Name="#{saml_attr}">
+              <saml2:Attribute Name="#{xml_escape(saml_attr)}">
                 #{attribute_values}
               </saml2:Attribute>
               """
@@ -392,8 +745,8 @@ defmodule Authify.SAML.XML do
             # Single-valued attribute
             value when is_binary(value) ->
               """
-              <saml2:Attribute Name="#{saml_attr}">
-                <saml2:AttributeValue>#{Phoenix.HTML.html_escape(value) |> Phoenix.HTML.safe_to_string()}</saml2:AttributeValue>
+              <saml2:Attribute Name="#{xml_escape(saml_attr)}">
+                <saml2:AttributeValue>#{xml_escape(value)}</saml2:AttributeValue>
               </saml2:Attribute>
               """
 
@@ -539,7 +892,7 @@ defmodule Authify.SAML.XML do
         ""
 
       cert_data ->
-        "<ds:X509Certificate>#{cert_data}</ds:X509Certificate>"
+        "<ds:X509Certificate>#{xml_escape(cert_data)}</ds:X509Certificate>"
     end
   end
 

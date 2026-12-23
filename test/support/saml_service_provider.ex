@@ -53,34 +53,81 @@ defmodule AuthifyTest.SAMLServiceProvider do
 
   def build_authn_request(%__MODULE__{} = sp) do
     request_id = generate_id()
-    now = DateTime.utc_now()
-    unsigned_xml = build_authn_request_xml(sp, request_id, now)
-    signed_xml = sign_xml(unsigned_xml, sp)
-    {:ok, {Base.encode64(signed_xml), request_id}}
+    now = DateTime.utc_now() |> DateTime.to_iso8601()
+    destination = "#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/sso"
+
+    canonical_xml =
+      "<saml2p:AuthnRequest xmlns:saml2p=\"urn:oasis:names:tc:SAML:2.0:protocol\" " <>
+        "AssertionConsumerServiceURL=\"#{escape_attr(sp.acs_url)}\" " <>
+        "Destination=\"#{escape_attr(destination)}\" " <>
+        "ID=\"#{escape_attr(request_id)}\" " <>
+        "IssueInstant=\"#{escape_attr(now)}\" " <>
+        "Version=\"2.0\">" <>
+        "<saml2:Issuer xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\">" <>
+        "#{escape_text(sp.entity_id)}</saml2:Issuer>" <>
+        "</saml2p:AuthnRequest>"
+
+    signed_xml = sign_canonical_document(canonical_xml, sp, "")
+    xml_with_declaration = ~s(<?xml version="1.0" encoding="UTF-8"?>) <> signed_xml
+    {:ok, {Base.encode64(xml_with_declaration), request_id}}
   end
 
   def build_logout_request(%__MODULE__{} = sp, session_index) do
     request_id = generate_id()
-    now = DateTime.utc_now()
+    now = DateTime.utc_now() |> DateTime.to_iso8601()
+    destination = "#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/slo"
 
-    unsigned_xml =
-      """
-      <?xml version="1.0" encoding="UTF-8"?>
-      <saml2p:LogoutRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                            xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                            ID="#{request_id}"
-                            IssueInstant="#{DateTime.to_iso8601(now)}"
-                            Version="2.0"
-                            Destination="#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/slo">
-        <saml2:Issuer>#{sp.entity_id}</saml2:Issuer>
-        <saml2:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified">sp-logout-subject</saml2:NameID>
-        <saml2p:SessionIndex>#{session_index}</saml2p:SessionIndex>
-      </saml2p:LogoutRequest>
-      """
-      |> String.trim()
+    canonical_xml =
+      "<saml2p:LogoutRequest xmlns:saml2p=\"urn:oasis:names:tc:SAML:2.0:protocol\" " <>
+        "Destination=\"#{escape_attr(destination)}\" " <>
+        "ID=\"#{escape_attr(request_id)}\" " <>
+        "IssueInstant=\"#{escape_attr(now)}\" " <>
+        "Version=\"2.0\">" <>
+        "<saml2:Issuer xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\">" <>
+        "#{escape_text(sp.entity_id)}</saml2:Issuer>" <>
+        "<saml2:NameID xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\" " <>
+        "Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified\">" <>
+        "sp-logout-subject</saml2:NameID>" <>
+        "<saml2p:SessionIndex>#{escape_text(session_index)}</saml2p:SessionIndex>" <>
+        "</saml2p:LogoutRequest>"
 
-    signed_xml = sign_xml(unsigned_xml, sp)
+    signed_xml = sign_canonical_document(canonical_xml, sp, "")
     {:ok, {Base.encode64(signed_xml), request_id}}
+  end
+
+  def build_redirect_authn_request(%__MODULE__{} = sp, opts \\ []) do
+    request_id = generate_id()
+    now = DateTime.utc_now() |> DateTime.to_iso8601()
+    destination = "#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/sso"
+
+    xml =
+      "<saml2p:AuthnRequest xmlns:saml2p=\"urn:oasis:names:tc:SAML:2.0:protocol\" " <>
+        "xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\" " <>
+        ~s(ID="#{escape_attr(request_id)}" IssueInstant="#{escape_attr(now)}" ) <>
+        ~s(Version="2.0" AssertionConsumerServiceURL="#{escape_attr(sp.acs_url)}" ) <>
+        "Destination=\"#{escape_attr(destination)}\">" <>
+        "<saml2:Issuer>#{escape_text(sp.entity_id)}</saml2:Issuer></saml2p:AuthnRequest>"
+
+    build_redirect_request(xml, sp, request_id, opts)
+  end
+
+  def build_redirect_logout_request(%__MODULE__{} = sp, session_index, opts \\ []) do
+    request_id = generate_id()
+    now = DateTime.utc_now() |> DateTime.to_iso8601()
+    destination = "#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/slo"
+
+    xml =
+      "<saml2p:LogoutRequest xmlns:saml2p=\"urn:oasis:names:tc:SAML:2.0:protocol\" " <>
+        "xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\" " <>
+        ~s(ID="#{escape_attr(request_id)}" IssueInstant="#{escape_attr(now)}" ) <>
+        ~s(Version="2.0" Destination="#{escape_attr(destination)}">) <>
+        "<saml2:Issuer>#{escape_text(sp.entity_id)}</saml2:Issuer>" <>
+        "<saml2:NameID Format=\"urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified\">" <>
+        "sp-logout-subject</saml2:NameID>" <>
+        "<saml2p:SessionIndex>#{escape_text(session_index)}</saml2p:SessionIndex>" <>
+        "</saml2p:LogoutRequest>"
+
+    build_redirect_request(xml, sp, request_id, opts)
   end
 
   def extract_response(%{resp_body: body}) do
@@ -98,46 +145,91 @@ defmodule AuthifyTest.SAMLServiceProvider do
 
   # ── Private Helpers ──
 
-  defp build_authn_request_xml(sp, request_id, now) do
-    """
-    <?xml version="1.0" encoding="UTF-8"?>
-    <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                       xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                       ID="#{request_id}"
-                       IssueInstant="#{DateTime.to_iso8601(now)}"
-                       Version="2.0"
-                       AssertionConsumerServiceURL="#{sp.acs_url}"
-                       Destination="#{AuthifyWeb.Endpoint.url()}/#{sp.org.slug}/saml/sso">
-      <saml2:Issuer>#{sp.entity_id}</saml2:Issuer>
-      <saml2p:NameIDPolicy Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"/>
-    </saml2p:AuthnRequest>
-    """
-    |> String.trim()
+  defp build_redirect_request(xml, %__MODULE__{} = sp, request_id, opts) do
+    sign = Keyword.get(opts, :sign, true)
+    relay_state = Keyword.get(opts, :relay_state)
+
+    encoded_request =
+      xml
+      |> deflate_raw()
+      |> Base.encode64()
+      |> URI.encode_www_form()
+
+    query_parts =
+      ["SAMLRequest=#{encoded_request}"] ++
+        if(is_binary(relay_state),
+          do: ["RelayState=#{URI.encode_www_form(relay_state)}"],
+          else: []
+        )
+
+    if sign do
+      sig_alg = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+      encoded_sig_alg = URI.encode_www_form(sig_alg)
+      signed_data = Enum.join(query_parts, "&") <> "&SigAlg=#{encoded_sig_alg}"
+
+      [pem_entry] = :public_key.pem_decode(sp.private_key)
+      private_key = :public_key.pem_entry_decode(pem_entry)
+
+      signature_b64 =
+        :public_key.sign(signed_data, :sha256, private_key) |> Base.encode64()
+
+      query =
+        Enum.join(
+          query_parts ++
+            ["SigAlg=#{encoded_sig_alg}", "Signature=#{URI.encode_www_form(signature_b64)}"],
+          "&"
+        )
+
+      {:ok,
+       %{
+         query: query,
+         saml_request: URI.decode_www_form(encoded_request),
+         relay_state: relay_state,
+         request_id: request_id
+       }}
+    else
+      {:ok,
+       %{
+         query: Enum.join(query_parts, "&"),
+         saml_request: URI.decode_www_form(encoded_request),
+         relay_state: relay_state,
+         request_id: request_id
+       }}
+    end
   end
 
-  defp sign_xml(xml_string, %__MODULE__{} = sp) do
-    canonical_xml = Authify.SAML.XMLSignature.canonicalize_xml(xml_string)
-    digest = :crypto.hash(:sha256, canonical_xml)
-    digest_b64 = Base.encode64(digest)
+  defp deflate_raw(data) do
+    z = :zlib.open()
 
-    signed_info =
-      """
-      <ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-        <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-        <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
-        <ds:Reference URI="">
-          <ds:Transforms>
-            <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
-            <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-          </ds:Transforms>
-          <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-          <ds:DigestValue>#{digest_b64}</ds:DigestValue>
-        </ds:Reference>
-      </ds:SignedInfo>
-      """
-      |> String.trim()
+    try do
+      :zlib.deflateInit(z, 6, :deflated, -15, 8, :default)
+      compressed = :zlib.deflate(z, data, :finish) |> IO.iodata_to_binary()
+      :zlib.deflateEnd(z)
+      compressed
+    after
+      :zlib.close(z)
+    end
+  end
 
-    canonical_signed_info = Authify.SAML.XMLSignature.canonicalize_xml(signed_info)
+  # Independent exclusive-c14n signer for the compact test requests above.
+  # This intentionally does not call Authify.SAML.XMLSignature.canonicalize_xml,
+  # so tests exercise interoperability with a standards-shaped signer.
+  defp sign_canonical_document(canonical_xml, %__MODULE__{} = sp, reference_uri) do
+    digest_b64 = :crypto.hash(:sha256, canonical_xml) |> Base.encode64()
+
+    canonical_signed_info =
+      "<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">" <>
+        "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod>" <>
+        "<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod>" <>
+        "<ds:Reference URI=\"#{escape_attr(reference_uri)}\">" <>
+        "<ds:Transforms>" <>
+        "<ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform>" <>
+        "<ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform>" <>
+        "</ds:Transforms>" <>
+        "<ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod>" <>
+        "<ds:DigestValue>#{digest_b64}</ds:DigestValue>" <>
+        "</ds:Reference>" <>
+        "</ds:SignedInfo>"
 
     [pem_entry] = :public_key.pem_decode(sp.private_key)
     private_key = :public_key.pem_entry_decode(pem_entry)
@@ -151,25 +243,36 @@ defmodule AuthifyTest.SAMLServiceProvider do
       |> String.replace(~r/\s/, "")
 
     signature_element =
-      """
-      <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-        #{signed_info}
-        <ds:SignatureValue>#{sig_b64}</ds:SignatureValue>
-        <ds:KeyInfo>
-          <ds:X509Data>
-            <ds:X509Certificate>#{cert_b64}</ds:X509Certificate>
-          </ds:X509Data>
-        </ds:KeyInfo>
-      </ds:Signature>
-      """
-      |> String.trim()
+      "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">" <>
+        canonical_signed_info <>
+        "<ds:SignatureValue>#{sig_b64}</ds:SignatureValue>" <>
+        "<ds:KeyInfo><ds:X509Data>" <>
+        "<ds:X509Certificate>#{cert_b64}</ds:X509Certificate>" <>
+        "</ds:X509Data></ds:KeyInfo>" <>
+        "</ds:Signature>"
 
-    # Insert signature after the first Issuer element (SAML convention)
     String.replace(
-      xml_string,
-      ~r/(<saml2:Issuer[^>]*>.*?<\/saml2:Issuer>)/s,
-      "\\1\n  #{signature_element}"
+      canonical_xml,
+      "</saml2:Issuer>",
+      "</saml2:Issuer>" <> signature_element,
+      global: false
     )
+  end
+
+  defp escape_attr(value) do
+    value
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace("\"", "&quot;")
+  end
+
+  defp escape_text(value) do
+    value
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
   end
 
   defp generate_id do
@@ -183,8 +286,8 @@ defmodule AuthifyTest.SAMLServiceProvider do
     verify_sig = Keyword.get(opts, :verify_signature, true)
     clock_skew = Keyword.get(opts, :clock_skew, 60)
 
-    with :ok <- maybe_verify_signature(response_xml, org, verify_sig),
-         {:ok, assertion} <- parse_assertion(response_xml),
+    with {:ok, verified_xml} <- maybe_verify_signature(response_xml, org, verify_sig),
+         {:ok, assertion} <- parse_assertion(verified_xml),
          :ok <- validate_not_before(assertion.not_before, clock_skew),
          :ok <- validate_not_on_or_after(assertion.not_on_or_after, clock_skew),
          :ok <- validate_audience(assertion.audience, sp.entity_id),
@@ -209,24 +312,25 @@ defmodule AuthifyTest.SAMLServiceProvider do
 
   # ── Private Helpers ──
 
-  defp maybe_verify_signature(_xml, _org, false), do: :ok
+  defp maybe_verify_signature(xml, _org, false), do: {:ok, xml}
 
   defp maybe_verify_signature(xml, org, true) do
-    if String.contains?(xml, "<ds:Signature") do
-      with {:ok, cert_pem} <- fetch_idp_cert(org) do
-        fake_cert = %Authify.Accounts.Certificate{
-          certificate: cert_pem,
-          private_key: ""
-        }
+    with {:ok, cert_pem} <- fetch_idp_cert(org) do
+      fake_cert = %Authify.Accounts.Certificate{
+        certificate: cert_pem,
+        private_key: ""
+      }
 
-        case Authify.SAML.XMLSignature.verify_signature(xml, fake_cert) do
-          {:ok, true} -> :ok
-          {:ok, false} -> {:error, :signature_invalid}
-          {:error, reason} -> {:error, {:signature_error, reason}}
-        end
+      case Authify.SAML.XMLSignature.verify_signature_element(xml, fake_cert) do
+        {:ok, %{canonical_xml: verified_xml}} ->
+          {:ok, verified_xml}
+
+        {:error, "signature_invalid"} ->
+          {:error, :signature_invalid}
+
+        {:error, reason} ->
+          {:error, {:signature_error, reason}}
       end
-    else
-      :ok
     end
   end
 
@@ -257,7 +361,7 @@ defmodule AuthifyTest.SAMLServiceProvider do
   defp parse_assertion(response_xml) do
     result =
       xmap(response_xml,
-        in_response_to: ~x"//saml2p:Response/@InResponseTo"s,
+        in_response_to: ~x"//saml2:SubjectConfirmationData/@InResponseTo"s,
         name_id: ~x"//saml2:NameID/text()"s,
         not_before: ~x"//saml2:Conditions/@NotBefore"s,
         not_on_or_after: ~x"//saml2:Conditions/@NotOnOrAfter"s,

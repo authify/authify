@@ -18,6 +18,12 @@ defmodule AuthifyTest.SAMLSSOIntegrationTest do
       # Create an IdP signing cert so Authify will sign the assertion in responses
       certificate_fixture(%{organization: org})
 
+      {:ok, _signing_cert} =
+        Authify.Certificates.generate_saml_signing_certificate(org, %{
+          "name" => "SSO Signing Certificate",
+          "is_active" => true
+        })
+
       sp = SAMLServiceProvider.new(org)
 
       %{org: org, user: user, sp: sp}
@@ -62,6 +68,7 @@ defmodule AuthifyTest.SAMLSSOIntegrationTest do
       {:ok, response_xml} = SAMLServiceProvider.extract_response(assertion_resp)
 
       assert String.contains?(response_xml, "<saml2p:Response")
+      assert String.contains?(response_xml, "<ds:Signature")
 
       # ── Step 5: SP validates the response ────────────────────────────────
       assert {:ok, assertion} =

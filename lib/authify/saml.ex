@@ -350,6 +350,18 @@ defmodule Authify.SAML do
   end
 
   @doc """
+  Verifies the XML signature on an incoming SAML AuthnRequest according to the
+  service provider's `sign_requests` configuration.
+  """
+  def verify_saml_request_signature(
+        saml_request_data,
+        %ServiceProvider{} = service_provider,
+        options \\ []
+      ) do
+    Authify.SAML.XML.verify_request_signature(saml_request_data, service_provider, options)
+  end
+
+  @doc """
   Generates a SAML response with assertion.
 
   Options:
