@@ -305,14 +305,17 @@ defmodule Authify.SAML.XMLSignature do
     algorithms = Enum.map(transform_elements, &get_attribute(&1, "Algorithm"))
 
     cond do
+      algorithms == [@enveloped_signature_transform, @exclusive_c14n_method] ->
+        :ok
+
       @enveloped_signature_transform not in algorithms ->
         {:error, "missing_enveloped_signature_transform"}
 
-      Enum.any?(algorithms, &(&1 not in [@enveloped_signature_transform, @exclusive_c14n_method])) ->
-        {:error, "unsupported_transform_algorithm"}
+      @exclusive_c14n_method not in algorithms ->
+        {:error, "missing_canonicalization_transform"}
 
       true ->
-        :ok
+        {:error, "unsupported_transform_algorithm"}
     end
   end
 
@@ -548,6 +551,20 @@ defmodule Authify.SAML.XMLSignature do
     |> escape_text_value()
   end
 
+  defp canonicalize_element(
+         {:xmlPI, target, _parents, _pos, data},
+         _rendered_namespaces,
+         _excluded_element
+       ) do
+    data_string = value_to_string(data)
+
+    if data_string == "" do
+      "<?#{to_name_string(target)}?>"
+    else
+      "<?#{to_name_string(target)} #{data_string}?>"
+    end
+  end
+
   defp canonicalize_element(_other, _rendered_namespaces, _excluded_element), do: ""
 
   defp namespace_map({:xmlNamespace, default, nodes}) do
@@ -593,7 +610,7 @@ defmodule Authify.SAML.XMLSignature do
 
     sorted_declarations =
       Enum.sort_by(declarations, fn {name, _value} ->
-        String.replace_prefix(name, "xmlns:", "")
+        if name == "xmlns", do: "", else: String.replace_prefix(name, "xmlns:", "")
       end)
 
     {sorted_declarations, rendered_after}

@@ -533,4 +533,31 @@ defmodule AuthifyWeb.SAMLControllerTest do
       assert DateTime.compare(refreshed_session.expires_at, DateTime.utc_now()) in [:lt, :eq]
     end
   end
+
+  describe "local logout HTML escaping" do
+    test "escapes service provider names and URLs on the logout page", %{conn: conn} do
+      organization = organization_fixture()
+      user = user_for_organization_fixture(organization)
+
+      sp =
+        service_provider_fixture(%{
+          organization: organization,
+          name: "<script>alert('sp')</script>",
+          sls_url: ~s|https://sp.example.com/sls?x="><script>alert('url')</script>|
+        })
+
+      saml_session_fixture(%{user: user, service_provider: sp})
+
+      conn =
+        conn
+        |> log_in_user(user)
+        |> get(~p"/#{organization.slug}/saml/slo")
+
+      body = response(conn, 200)
+      refute body =~ "<script>alert('sp')</script>"
+      refute body =~ "<script>alert('url')</script>"
+      assert body =~ "&lt;script&gt;alert(&#39;sp&#39;)&lt;/script&gt;"
+      assert body =~ "&lt;script&gt;alert(&#39;url&#39;)&lt;/script&gt;"
+    end
+  end
 end

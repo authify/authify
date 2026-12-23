@@ -315,26 +315,22 @@ defmodule AuthifyTest.SAMLServiceProvider do
   defp maybe_verify_signature(xml, _org, false), do: {:ok, xml}
 
   defp maybe_verify_signature(xml, org, true) do
-    if String.contains?(xml, "<ds:Signature") do
-      with {:ok, cert_pem} <- fetch_idp_cert(org) do
-        fake_cert = %Authify.Accounts.Certificate{
-          certificate: cert_pem,
-          private_key: ""
-        }
+    with {:ok, cert_pem} <- fetch_idp_cert(org) do
+      fake_cert = %Authify.Accounts.Certificate{
+        certificate: cert_pem,
+        private_key: ""
+      }
 
-        case Authify.SAML.XMLSignature.verify_signature_element(xml, fake_cert) do
-          {:ok, %{canonical_xml: verified_xml}} ->
-            {:ok, verified_xml}
+      case Authify.SAML.XMLSignature.verify_signature_element(xml, fake_cert) do
+        {:ok, %{canonical_xml: verified_xml}} ->
+          {:ok, verified_xml}
 
-          {:error, "signature_invalid"} ->
-            {:error, :signature_invalid}
+        {:error, "signature_invalid"} ->
+          {:error, :signature_invalid}
 
-          {:error, reason} ->
-            {:error, {:signature_error, reason}}
-        end
+        {:error, reason} ->
+          {:error, {:signature_error, reason}}
       end
-    else
-      {:ok, xml}
     end
   end
 

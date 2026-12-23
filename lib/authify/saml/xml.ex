@@ -7,6 +7,8 @@ defmodule Authify.SAML.XML do
   alias Authify.Accounts.User
   alias Authify.SAML.{ServiceProvider, Session, XMLSignature}
 
+  @max_decompressed_saml_bytes 1_048_576
+
   defguardp is_empty_list(list) when list == []
 
   @doc """
@@ -350,44 +352,43 @@ defmodule Authify.SAML.XML do
   end
 
   defp verify_redirect_request_signature(certificate, options) do
+    case do_verify_redirect_request_signature(certificate, options) do
+      :ok ->
+        :ok
+
+      {:error, "Invalid SAML request signature" <> _rest = message} ->
+        {:error, message}
+
+      {:error, reason} when is_binary(reason) ->
+        {:error, "Invalid SAML request signature: #{reason}"}
+
+      {:error, _reason} ->
+        {:error, "Invalid SAML request signature"}
+    end
+  end
+
+  defp do_verify_redirect_request_signature(certificate, options) do
     sig_alg = Keyword.get(options, :sig_alg)
     signature = Keyword.get(options, :signature)
     raw_query = Keyword.get(options, :raw_query)
 
+    with :ok <- ensure_redirect_signature_params(sig_alg, signature),
+         {:ok, signed_data} <- build_redirect_signed_data(options),
+         {:ok, signature_b64} <- redirect_signature_value(raw_query, signature) do
+      XMLSignature.verify_redirect_signature(signed_data, sig_alg, signature_b64, certificate)
+    end
+  end
+
+  defp ensure_redirect_signature_params(sig_alg, signature) do
     cond do
       not is_binary(sig_alg) or sig_alg == "" ->
-        {:error, "Invalid SAML request signature: missing SigAlg parameter"}
+        {:error, "missing SigAlg parameter"}
 
       not is_binary(signature) or signature == "" ->
-        {:error, "Invalid SAML request signature: missing Signature parameter"}
+        {:error, "missing Signature parameter"}
 
       true ->
-        case build_redirect_signed_data(options) do
-          {:ok, signed_data} ->
-            signature_b64 = redirect_signature_value(raw_query, signature)
-
-            case XMLSignature.verify_redirect_signature(
-                   signed_data,
-                   sig_alg,
-                   signature_b64,
-                   certificate
-                 ) do
-              :ok ->
-                :ok
-
-              {:error, "signature_invalid"} ->
-                {:error, "Invalid SAML request signature"}
-
-              {:error, reason} when is_binary(reason) ->
-                {:error, "Invalid SAML request signature: #{reason}"}
-
-              {:error, _reason} ->
-                {:error, "Invalid SAML request signature"}
-            end
-
-          {:error, reason} ->
-            {:error, "Invalid SAML request signature: #{reason}"}
-        end
+        :ok
     end
   end
 
@@ -399,19 +400,43 @@ defmodule Authify.SAML.XML do
 
     with {:ok, raw_saml_request} <-
            raw_parameter(raw_query, "SAMLRequest", saml_request, "SAMLRequest"),
-         {:ok, raw_sig_alg} <- raw_parameter(raw_query, "SigAlg", sig_alg, "SigAlg") do
-      relay_raw = raw_parameter(raw_query, "RelayState", relay_state, "RelayState")
-
-      case relay_raw do
-        {:ok, value} when is_binary(value) ->
+         :ok <- ensure_present(raw_saml_request, "SAMLRequest"),
+         :ok <- validate_signed_value(raw_saml_request, saml_request, "SAMLRequest"),
+         {:ok, raw_sig_alg} <- raw_parameter(raw_query, "SigAlg", sig_alg, "SigAlg"),
+         :ok <- ensure_present(raw_sig_alg, "SigAlg"),
+         {:ok, raw_relay_state} <-
+           raw_parameter(raw_query, "RelayState", relay_state, "RelayState"),
+         :ok <- validate_signed_relay_state(raw_relay_state, relay_state) do
+      case raw_relay_state do
+        value when is_binary(value) ->
           {:ok, "SAMLRequest=#{raw_saml_request}&RelayState=#{value}&SigAlg=#{raw_sig_alg}"}
 
-        {:ok, nil} ->
+        nil ->
           {:ok, "SAMLRequest=#{raw_saml_request}&SigAlg=#{raw_sig_alg}"}
-
-        {:error, reason} ->
-          {:error, reason}
       end
+    end
+  end
+
+  defp ensure_present(value, _name) when is_binary(value) and value != "", do: :ok
+  defp ensure_present(_value, name), do: {:error, "missing #{name} parameter"}
+
+  defp validate_signed_value(raw_value, expected_value, name) do
+    decoded = decode_query_component(raw_value)
+
+    if is_nil(expected_value) or decoded == expected_value do
+      :ok
+    else
+      {:error, "signed #{name} parameter does not match request"}
+    end
+  end
+
+  defp validate_signed_relay_state(raw_value, expected_value) do
+    decoded = if is_binary(raw_value), do: decode_query_component(raw_value), else: nil
+
+    if decoded == expected_value do
+      :ok
+    else
+      {:error, "signed RelayState parameter does not match request"}
     end
   end
 
@@ -458,12 +483,23 @@ defmodule Authify.SAML.XML do
   end
 
   defp redirect_signature_value(raw_query, fallback) do
-    case raw_parameter(raw_query, "Signature", nil, "Signature") do
-      {:ok, value} when is_binary(value) ->
-        decode_query_component(value)
+    if is_binary(raw_query) do
+      case raw_parameter(raw_query, "Signature", nil, "Signature") do
+        {:ok, value} when is_binary(value) and value != "" ->
+          {:ok, decode_query_component(value)}
 
-      _ ->
-        fallback
+        {:ok, _value} ->
+          {:error, "missing Signature parameter"}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      if is_binary(fallback) and fallback != "" do
+        {:ok, fallback}
+      else
+        {:error, "missing Signature parameter"}
+      end
     end
   end
 
@@ -576,35 +612,68 @@ defmodule Authify.SAML.XML do
             {:error, "Decoded data is not valid XML"}
           end
 
-        {:error, _reason} ->
-          {:error, "Decoded data is not valid XML"}
+        {:error, reason} ->
+          {:error, reason}
       end
     end
   end
 
   defp inflate_saml(data) do
+    case inflate_with_window_bits(data, -15) do
+      {:ok, inflated} ->
+        {:ok, inflated}
+
+      {:error, :too_large} ->
+        {:error, "SAML request exceeds maximum decompressed size"}
+
+      {:error, _reason} ->
+        case inflate_with_window_bits(data, 15) do
+          {:ok, inflated} -> {:ok, inflated}
+          {:error, :too_large} -> {:error, "SAML request exceeds maximum decompressed size"}
+          {:error, _reason} -> {:error, "Failed to inflate SAML request"}
+        end
+    end
+  end
+
+  defp inflate_with_window_bits(data, window_bits) do
     z = :zlib.open()
 
     try do
-      :zlib.inflateInit(z, -15)
-      inflated = :zlib.inflate(z, data) |> IO.iodata_to_binary()
-      :zlib.inflateEnd(z)
-      {:ok, inflated}
+      :zlib.inflateInit(z, window_bits)
+
+      case inflate_bounded(z, data, <<>>, @max_decompressed_saml_bytes) do
+        {:ok, inflated} ->
+          :zlib.inflateEnd(z)
+          {:ok, inflated}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
     after
       :zlib.close(z)
     end
   rescue
-    _error -> inflate_saml_zlib(data)
+    _error -> {:error, "invalid deflated data"}
   catch
-    _kind, _reason -> inflate_saml_zlib(data)
+    _kind, _reason -> {:error, "invalid deflated data"}
   end
 
-  defp inflate_saml_zlib(data) do
-    {:ok, :zlib.uncompress(data)}
-  rescue
-    _error -> {:error, "Failed to inflate SAML request"}
-  catch
-    _kind, _reason -> {:error, "Failed to inflate SAML request"}
+  defp inflate_bounded(_z, _data, acc, limit) when byte_size(acc) > limit,
+    do: {:error, :too_large}
+
+  defp inflate_bounded(z, data, acc, limit) do
+    case :zlib.safeInflate(z, data) do
+      {:finished, output} ->
+        inflated = acc <> IO.iodata_to_binary(output)
+        if byte_size(inflated) > limit, do: {:error, :too_large}, else: {:ok, inflated}
+
+      {:continue, output} ->
+        inflated = acc <> IO.iodata_to_binary(output)
+
+        if byte_size(inflated) > limit,
+          do: {:error, :too_large},
+          else: inflate_bounded(z, [], inflated, limit)
+    end
   end
 
   defp validate_xml_data(data) do

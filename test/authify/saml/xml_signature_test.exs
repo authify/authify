@@ -53,6 +53,22 @@ defmodule Authify.SAML.XMLSignatureTest do
       assert String.contains?(canonical, "Deep content")
     end
 
+    test "orders the default namespace before prefixed declarations" do
+      xml = """
+      <root xmlns="urn:default" xmlns:ds="urn:ds" ds:a="1"><x/></root>
+      """
+
+      assert XMLSignature.canonicalize_xml(xml) ==
+               ~s(<root xmlns="urn:default" xmlns:ds="urn:ds" ds:a="1"><x></x></root>)
+    end
+
+    test "preserves processing instructions and drops comments" do
+      xml = "<root><?target some data?><!-- comment --><child>x</child></root>"
+
+      assert XMLSignature.canonicalize_xml(xml) ==
+               "<root><?target some data?><child>x</child></root>"
+    end
+
     test "implements exclusive C14N namespace placement, ordering, and escaping" do
       xml = """
       <?xml version="1.0" encoding="UTF-8"?>
@@ -481,6 +497,16 @@ defmodule Authify.SAML.XMLSignatureTest do
 
       assert {:error, "missing_enveloped_signature_transform"} =
                XMLSignature.verify_signature(missing_enveloped, certificate)
+
+      missing_c14n_transform =
+        String.replace(
+          signed_xml,
+          ~s(<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>),
+          ""
+        )
+
+      assert {:error, "missing_canonicalization_transform"} =
+               XMLSignature.verify_signature(missing_c14n_transform, certificate)
     end
 
     test "returns structured errors for malformed XML instead of exiting", %{

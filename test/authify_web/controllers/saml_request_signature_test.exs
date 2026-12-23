@@ -173,6 +173,24 @@ defmodule AuthifyWeb.SAMLRequestSignatureTest do
       assert response(conn, 400) =~ "Invalid SAML request signature"
     end
 
+    test "rejects duplicate Signature query parameters", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      {:ok, redirect} = SAMLServiceProvider.build_redirect_authn_request(sp)
+
+      query = redirect.query <> "&Signature=AAAAAAAAAAA%3D"
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/sso"}?#{query}")
+
+      assert response(conn, 400) =~ "Invalid SAML request signature"
+      assert response(conn, 400) =~ "duplicate Signature parameter"
+    end
+
     test "rejects an unsigned deflated HTTP-Redirect AuthnRequest when signatures are required",
          %{
            organization: organization,
@@ -325,6 +343,85 @@ defmodule AuthifyWeb.SAMLRequestSignatureTest do
         |> get(~p"/#{organization.slug}/saml/sso", %{"SAMLRequest" => unsigned_request})
 
       assert redirected_to(conn) =~ "/#{organization.slug}/saml/continue/"
+    end
+
+    test "ignores POST body overrides for a signed HTTP-Redirect SSO request", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      {:ok, redirect} =
+        SAMLServiceProvider.build_redirect_authn_request(sp, relay_state: "signed-relay")
+
+      body_request_id = "_body_override_#{System.unique_integer([:positive])}"
+
+      body_xml = """
+      <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                           xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                           ID="#{body_request_id}"
+                           IssueInstant="2026-01-01T00:00:00Z"
+                           Version="2.0"
+                           ForceAuthn="true"
+                           AssertionConsumerServiceURL="#{sp.acs_url}">
+        <saml2:Issuer>#{sp.entity_id}</saml2:Issuer>
+      </saml2p:AuthnRequest>
+      """
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> post("#{~p"/#{organization.slug}/saml/sso"}?#{redirect.query}", %{
+          "SAMLRequest" => Base.encode64(body_xml),
+          "RelayState" => "body-relay"
+        })
+
+      continue_path = redirected_to(conn)
+      assert continue_path =~ "/#{organization.slug}/saml/continue/"
+      session_id = continue_path |> String.split("/") |> List.last()
+
+      session = SAML.get_session(session_id)
+      assert session.request_id == redirect.request_id
+      assert session.relay_state == "signed-relay"
+      refute session.request_id == body_request_id
+    end
+
+    test "ignores POST body overrides for a signed HTTP-Redirect SLO request", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      session = saml_session_fixture(%{user: user, service_provider: sp.sp_record})
+
+      {:ok, redirect} =
+        SAMLServiceProvider.build_redirect_logout_request(sp, session.session_id,
+          relay_state: "signed-logout-relay"
+        )
+
+      body_logout =
+        """
+        <saml2p:LogoutRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                              xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                              ID="_body_logout_override"
+                              IssueInstant="2026-01-01T00:00:00Z"
+                              Version="2.0">
+          <saml2:Issuer>https://unknown-sp.example.com</saml2:Issuer>
+          <saml2:NameID>subject</saml2:NameID>
+          <saml2p:SessionIndex>other-session</saml2p:SessionIndex>
+        </saml2p:LogoutRequest>
+        """
+        |> Base.encode64()
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> post("#{~p"/#{organization.slug}/saml/slo"}?#{redirect.query}", %{
+          "SAMLRequest" => body_logout,
+          "RelayState" => "body-logout-relay"
+        })
+
+      assert response(conn, 200) =~ "SAML Logout Response"
+      assert response(conn, 200) =~ "signed-logout-relay"
+      refute response(conn, 200) =~ "body-logout-relay"
     end
   end
 end

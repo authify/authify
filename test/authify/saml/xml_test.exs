@@ -119,6 +119,23 @@ defmodule Authify.SAML.XMLTest do
       assert {:error, reason} = SAML.parse_saml_request(malformed)
       assert is_binary(reason)
     end
+
+    test "rejects oversized decompressed HTTP-Redirect payloads" do
+      payload = String.duplicate("A", 1_100_000)
+      z = :zlib.open()
+
+      try do
+        :zlib.deflateInit(z, 6, :deflated, -15, 8, :default)
+        compressed = :zlib.deflate(z, payload, :finish) |> IO.iodata_to_binary()
+        :zlib.deflateEnd(z)
+        encoded = Base.encode64(compressed)
+
+        assert {:error, reason} = SAML.parse_saml_request(encoded)
+        assert reason =~ "exceeds maximum decompressed size"
+      after
+        :zlib.close(z)
+      end
+    end
   end
 
   defp parse_xml(xml) do

@@ -149,16 +149,18 @@ defmodule AuthifyWeb.SAMLController do
   Handles logout requests from Service Providers.
   """
   def slo(conn, params) do
-    case params do
-      %{"SAMLRequest" => saml_request} ->
-        # SP-initiated logout
-        handle_slo_request(conn, saml_request, params)
+    binding = saml_binding_params(conn, params)
 
-      %{"SAMLResponse" => _saml_response} ->
+    cond do
+      binding.redirect? or is_binary(binding.saml_request) ->
+        # SP-initiated logout
+        handle_slo_request(conn, binding)
+
+      Map.has_key?(params, "SAMLResponse") ->
         # Response to IdP-initiated logout
         handle_slo_response(conn, params)
 
-      _ ->
+      true ->
         # No SAML request/response, treat as local logout
         handle_local_logout(conn)
     end
@@ -167,26 +169,21 @@ defmodule AuthifyWeb.SAMLController do
   # Private helper functions
 
   defp handle_sso_request(conn, params) do
-    # Extract SAML request (could be in SAMLRequest parameter or RelayState)
-    saml_request = params["SAMLRequest"]
-    relay_state = params["RelayState"]
+    binding = saml_binding_params(conn, params)
     organization = conn.assigns.current_organization
 
-    if saml_request do
-      case SAML.parse_saml_request(saml_request) do
+    if is_binary(binding.saml_request) do
+      case SAML.parse_saml_request(binding.saml_request) do
         {:ok, request_info} ->
           case SAML.get_service_provider_by_entity_id(request_info.issuer, organization) do
             %SAML.ServiceProvider{} = sp ->
-              verification_options =
-                signature_verification_options(conn, params, saml_request)
-
               with :ok <-
                      SAML.verify_saml_request_signature(
-                       saml_request,
+                       binding.saml_request,
                        sp,
-                       verification_options
+                       binding.options
                      ) do
-                create_saml_session(conn, request_info, sp, relay_state)
+                create_saml_session(conn, request_info, sp, binding.relay_state)
               end
 
             nil ->
@@ -312,44 +309,41 @@ defmodule AuthifyWeb.SAMLController do
 
   # SAML Single Logout (SLO) handler functions
 
-  defp handle_slo_request(conn, saml_request, params) do
+  defp handle_slo_request(conn, binding) do
     organization = conn.assigns.current_organization
 
     result =
-      with {:ok, logout_request} <- parse_saml_logout_request(saml_request),
+      with {:ok, logout_request} <- parse_saml_logout_request(binding.saml_request),
            {:ok, sp} <- find_service_provider(logout_request.issuer, organization),
-           :ok <- verify_logout_request_signature(conn, params, saml_request, sp),
+           :ok <-
+             SAML.verify_saml_request_signature(
+               binding.saml_request,
+               sp,
+               binding.options
+             ),
            :ok <- terminate_user_sessions_if_present(conn),
            :ok <- log_slo_event_if_user_present(conn, organization, sp),
            {:ok, saml_response} <- SAML.generate_saml_logout_response(logout_request, sp) do
-        {:ok, sp, Base.encode64(saml_response)}
+        {:ok, sp, Base.encode64(saml_response), binding.relay_state}
       end
 
-    handle_slo_result(conn, result, params)
+    handle_slo_result(conn, result)
   end
 
-  defp handle_slo_result(conn, {:ok, sp, encoded_response}, params) do
-    send_saml_logout_response(conn, sp, encoded_response, params["RelayState"])
+  defp handle_slo_result(conn, {:ok, sp, encoded_response, relay_state}) do
+    send_saml_logout_response(conn, sp, encoded_response, relay_state)
   end
 
-  defp handle_slo_result(conn, {:error, :service_provider_not_found, issuer}, _params) do
+  defp handle_slo_result(conn, {:error, :service_provider_not_found, issuer}) do
     render_saml_error(conn, "Unknown service provider: #{issuer}")
   end
 
-  defp handle_slo_result(conn, {:error, :invalid_logout_request, reason}, _params) do
+  defp handle_slo_result(conn, {:error, :invalid_logout_request, reason}) do
     render_saml_error(conn, "Invalid logout request: #{reason}")
   end
 
-  defp handle_slo_result(conn, {:error, error}, _params) do
+  defp handle_slo_result(conn, {:error, error}) do
     render_slo_error(conn, error)
-  end
-
-  defp verify_logout_request_signature(conn, params, saml_request, sp) do
-    SAML.verify_saml_request_signature(
-      saml_request,
-      sp,
-      signature_verification_options(conn, params, saml_request)
-    )
   end
 
   defp render_slo_error(conn, reason) when is_binary(reason) do
@@ -364,14 +358,80 @@ defmodule AuthifyWeb.SAMLController do
     render_saml_error(conn, "Failed to generate logout response: #{reason}")
   end
 
-  defp signature_verification_options(conn, params, saml_request) do
-    [
-      sig_alg: params["SigAlg"],
-      signature: params["Signature"],
-      relay_state: params["RelayState"],
-      saml_request: saml_request,
-      raw_query: conn.query_string
-    ]
+  defp saml_binding_params(conn, params) do
+    raw_query = conn.query_string || ""
+
+    if raw_query_has_signature_params?(raw_query) do
+      saml_request = raw_query_value(raw_query, "SAMLRequest")
+      relay_state = raw_query_value(raw_query, "RelayState")
+      sig_alg = raw_query_value(raw_query, "SigAlg")
+      signature = raw_query_value(raw_query, "Signature")
+
+      %{
+        redirect?: true,
+        saml_request: saml_request,
+        relay_state: relay_state,
+        options: [
+          sig_alg: sig_alg,
+          signature: signature,
+          relay_state: relay_state,
+          saml_request: saml_request,
+          raw_query: raw_query
+        ]
+      }
+    else
+      saml_request = params["SAMLRequest"]
+      relay_state = params["RelayState"]
+
+      %{
+        redirect?: false,
+        saml_request: saml_request,
+        relay_state: relay_state,
+        options: [
+          sig_alg: nil,
+          signature: nil,
+          relay_state: relay_state,
+          saml_request: saml_request,
+          raw_query: raw_query
+        ]
+      }
+    end
+  end
+
+  defp raw_query_has_signature_params?(raw_query) do
+    raw_query
+    |> String.split("&", trim: false)
+    |> Enum.any?(fn pair ->
+      pair
+      |> String.split("=", parts: 2)
+      |> List.first()
+      |> decode_query_component()
+      |> Kernel.in(["SigAlg", "Signature"])
+    end)
+  end
+
+  defp raw_query_value(raw_query, target_key) do
+    raw_query
+    |> String.split("&", trim: false)
+    |> Enum.find_value(fn pair ->
+      case String.split(pair, "=", parts: 2) do
+        [raw_key, raw_value] ->
+          if decode_query_component(raw_key) == target_key do
+            decode_query_component(raw_value)
+          end
+
+        [raw_key] ->
+          if decode_query_component(raw_key) == target_key, do: ""
+      end
+    end)
+  end
+
+  defp decode_query_component(value) when is_binary(value) do
+    URI.decode_www_form(value)
+  rescue
+    _error -> value
+  catch
+    _, _ -> value
   end
 
   defp parse_saml_logout_request(saml_request) do
@@ -468,14 +528,14 @@ defmodule AuthifyWeb.SAMLController do
           #{Enum.map_join(sp_logout_info, "", fn info -> if info.success do
             """
             <div class="logout-item success">
-              <strong>#{info.name}</strong>:
-              <a href="#{info.url}" target="_blank">Complete logout</a>
+              <strong>#{html_escape_to_string(info.name)}</strong>:
+              <a href="#{html_escape_to_string(info.url)}" target="_blank">Complete logout</a>
             </div>
             """
           else
             """
             <div class="logout-item error">
-              <strong>#{info.name}</strong>: Logout failed
+              <strong>#{html_escape_to_string(info.name)}</strong>: Logout failed
             </div>
             """
           end end)}

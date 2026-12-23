@@ -231,6 +231,25 @@ defmodule AuthifyTest.SAMLServiceProviderTest do
                )
     end
 
+    test "rejects an unsigned response when signature verification is enabled", %{
+      sp: sp,
+      org: org,
+      request_id: request_id,
+      valid_xml: valid_xml
+    } do
+      {:ok, _certificate} =
+        Authify.Certificates.generate_saml_signing_certificate(org, %{
+          "name" => "Unsigned Response Test Certificate",
+          "is_active" => true
+        })
+
+      assert {:error, {:signature_error, "missing_signature_data"}} =
+               SAMLServiceProvider.validate_response(sp, valid_xml, org,
+                 in_response_to: request_id,
+                 verify_signature: true
+               )
+    end
+
     test "rejects an expired assertion", %{sp: sp, org: org, request_id: request_id, now: now} do
       conn = build_conn()
       past = DateTime.add(now, -600, :second)
