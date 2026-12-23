@@ -764,7 +764,7 @@ defmodule AuthifyWeb.MfaController do
   end
 
   defp create_trusted_device_token(conn, user) do
-    ip = to_string(:inet_parse.ntoa(conn.remote_ip))
+    ip = get_client_ip(conn)
     user_agent = get_user_agent(conn)
     Flow.create_trusted_device(user, ip, user_agent)
   end

@@ -135,6 +135,13 @@ defmodule AuthifyWeb.Helpers.ClientIPTest do
                "203.0.113.5"
     end
 
+    test "matches normalized IPv4-mapped IPv6 CIDR entries with prefix >= 96" do
+      conn = conn_with({10, 1, 2, 3}, "198.51.100.7")
+
+      assert ClientIP.get_client_ip(conn, trusted_proxies: ["::ffff:10.0.0.0/104"]) ==
+               "198.51.100.7"
+    end
+
     test "does not match a peer outside a trusted CIDR" do
       conn = conn_with({11, 0, 0, 1}, "198.51.100.7")
 
@@ -201,6 +208,13 @@ defmodule AuthifyWeb.Helpers.ClientIPTest do
       assert ClientIP.get_client_ip(conn, trusted_proxies: ["10.0.0.0/8"]) ==
                "10.0.0.1"
     end
+
+    test "non-canonical octal IPv4 literals are rejected" do
+      conn = conn_with({10, 0, 0, 1}, "010.1.1.1")
+
+      assert ClientIP.get_client_ip(conn, trusted_proxies: ["10.0.0.0/8"]) ==
+               "10.0.0.1"
+    end
   end
 
   describe "configuration parsing" do
@@ -235,15 +249,34 @@ defmodule AuthifyWeb.Helpers.ClientIPTest do
     test "rejects malformed entries" do
       for bad <- [
             "999.1.1.1",
+            "010.1.1.1",
             "10.0.0.0/33",
             "fd00::/129",
             "10.0.0.0/-1",
             "10.0.0.0/abc",
             "not-an-ip",
-            "10.0.0.0/8/8"
+            "10.0.0.0/8/8",
+            "::ffff:0:0/80"
           ] do
         assert_raise ArgumentError, fn -> ClientIP.parse_trusted_proxies(bad) end
       end
+    end
+
+    test "raises an explicit boot error for invalid TRUSTED_PROXIES values" do
+      error =
+        assert_raise ArgumentError, fn ->
+          ClientIP.parse_env_trusted_proxies("127.0.0.1,not-an-ip")
+        end
+
+      assert error.message =~ "cannot start: TRUSTED_PROXIES"
+      assert error.message =~ "not-an-ip"
+    end
+
+    test "accepts already-parsed CIDR tuples without reparsing" do
+      conn = conn_with({10, 1, 2, 3}, "198.51.100.7")
+
+      assert ClientIP.get_client_ip(conn, trusted_proxies: [{{10, 0, 0, 0}, 8}]) ==
+               "198.51.100.7"
     end
 
     test "uses the configured application environment" do

@@ -82,7 +82,9 @@ end
 #   TRUSTED_PROXIES=10.0.0.0/8,fd00::/8
 config :authify,
        :trusted_proxies,
-       AuthifyWeb.Helpers.ClientIP.parse_trusted_proxies(System.get_env("TRUSTED_PROXIES", ""))
+       AuthifyWeb.Helpers.ClientIP.parse_env_trusted_proxies(
+         System.get_env("TRUSTED_PROXIES", "")
+       )
 
 # ## Cluster Configuration
 #

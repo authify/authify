@@ -100,17 +100,67 @@ defmodule AuthifyWeb.Helpers.ClientIP do
   """
   @spec parse_ip(String.t()) :: {:ok, ip_address()} | :error
   def parse_ip(ip) when is_binary(ip) do
-    case :inet.parse_address(String.to_charlist(String.trim(ip))) do
+    case :inet.parse_strict_address(String.to_charlist(String.trim(ip))) do
       {:ok, address} -> {:ok, normalize_ip(address)}
       {:error, _reason} -> :error
     end
   end
 
-  defp configured_trusted_proxies do
-    :authify
-    |> Application.get_env(:trusted_proxies, [])
-    |> parse_trusted_proxies()
+  @doc """
+  Parses the `TRUSTED_PROXIES` environment value, raising an explicit startup
+  error when it contains malformed entries.
+  """
+  @spec parse_env_trusted_proxies(String.t()) :: [cidr()]
+  def parse_env_trusted_proxies(value) when is_binary(value) do
+    parse_trusted_proxies(value)
+  rescue
+    error in ArgumentError ->
+      reraise ArgumentError,
+              """
+              cannot start: TRUSTED_PROXIES is not a valid list of IP addresses/CIDR ranges.
+
+              #{Exception.message(error)}
+
+              TRUSTED_PROXIES must be a comma-separated list of IPv4/IPv6 addresses or
+              CIDR ranges, for example: 127.0.0.1,10.0.0.0/8,fd00::/8
+              """,
+              __STACKTRACE__
   end
+
+  defp configured_trusted_proxies do
+    proxies = Application.get_env(:authify, :trusted_proxies, [])
+
+    if parsed_cidr_list?(proxies) do
+      proxies
+    else
+      parse_trusted_proxies(proxies)
+    end
+  end
+
+  defp parsed_cidr_list?(proxies) when is_list(proxies) do
+    Enum.all?(proxies, &parsed_cidr?/1)
+  end
+
+  defp parsed_cidr_list?(_proxies), do: false
+
+  defp parsed_cidr?({ip, prefix}) when is_integer(prefix) do
+    valid_parsed_cidr?(ip, prefix)
+  end
+
+  defp parsed_cidr?(_other), do: false
+
+  defp valid_parsed_cidr?({a, b, c, d} = ip, prefix)
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) do
+    prefix in 0..32 and valid_ip?(ip) and normalize_ip(ip) == ip
+  end
+
+  defp valid_parsed_cidr?({a, b, c, d, e, f, g, h} = ip, prefix)
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
+              is_integer(e) and is_integer(f) and is_integer(g) and is_integer(h) do
+    prefix in 0..128 and valid_ip?(ip) and normalize_ip(ip) == ip
+  end
+
+  defp valid_parsed_cidr?(_ip, _prefix), do: false
 
   defp resolve_forwarded_ip(conn, peer_ip, trusted_proxies) do
     conn
@@ -233,10 +283,11 @@ defmodule AuthifyWeb.Helpers.ClientIP do
 
   defp normalize_mapped_cidr(ip, prefix) when tuple_size(ip) == 4, do: {ip, prefix}
 
-  defp normalize_mapped_cidr({0, 0, 0, 0, 0, 0xFFFF, high, low}, prefix) do
-    # A mapped prefix shorter than /96 spans non-mapped IPv6 space, so keep it
-    # as IPv6 rather than narrowing it to an IPv4 CIDR.
-    {{0, 0, 0, 0, 0, 0xFFFF, high, low}, prefix}
+  defp normalize_mapped_cidr({0, 0, 0, 0, 0, 0xFFFF, _high, _low}, prefix) do
+    # Mapped peers are normalized to IPv4, so a mapped CIDR shorter than /96
+    # cannot be matched consistently. Reject it instead of silently under-trusting.
+    raise ArgumentError,
+          "invalid trusted proxy entry: IPv4-mapped IPv6 CIDR prefix must be >= 96, got /#{prefix}"
   end
 
   defp normalize_mapped_cidr(ip, prefix), do: {ip, prefix}
@@ -253,7 +304,7 @@ defmodule AuthifyWeb.Helpers.ClientIP do
   defp valid_ipv6_segments?(segments), do: Enum.all?(segments, &(&1 in 0..65_535))
 
   defp parse_raw_address!(address, original) do
-    case :inet.parse_address(String.to_charlist(String.trim(address))) do
+    case :inet.parse_strict_address(String.to_charlist(String.trim(address))) do
       {:ok, ip} ->
         ip
 

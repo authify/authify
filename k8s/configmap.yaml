@@ -11,9 +11,10 @@ data:
   # Base URL used in API docs
   API_BASE_URL: "https://api.authify.pw"
   # Comma-separated IPs/CIDRs of reverse proxies allowed to set X-Forwarded-For.
-  # The NGINX ingress controller connects to Authify from the cluster network;
-  # adjust this CIDR to match your ingress controller pod/node network.
-  TRUSTED_PROXIES: "10.0.0.0/8"
+  # Left unset by default: X-Forwarded-For is ignored. When using the NGINX
+  # ingress controller, uncomment and set this to your ingress controller's
+  # pod/node CIDR so rate limiting and audit logs see real client IPs.
+  # TRUSTED_PROXIES: "10.0.0.0/8"
   # Clustering configuration for libcluster
   # Uses Kubernetes API strategy with RBAC permissions
   RELEASE_NAMESPACE: "authify"
