@@ -119,9 +119,11 @@ defmodule Authify.SecretsTest do
         System.delete_env("GUARDIAN_SECRET_KEY")
         System.put_env("SECRET_KEY_BASE", placeholder)
 
-        assert_raise RuntimeError, ~r/placeholder/i, fn ->
-          Secrets.guardian_secret_key(:prod)
-        end
+        assert_raise RuntimeError,
+                     ~r/GUARDIAN_SECRET_KEY.*SECRET_KEY_BASE.*placeholder/s,
+                     fn ->
+                       Secrets.guardian_secret_key(:prod)
+                     end
       end
     end
   end
@@ -335,9 +337,11 @@ defmodule Authify.SecretsTest do
         System.put_env("ENCRYPTION_PASSWORD", placeholder)
         System.delete_env("SECRET_KEY_BASE")
 
-        assert_raise RuntimeError, ~r/placeholder/i, fn ->
-          Secrets.encryption_password(:prod)
-        end
+        assert_raise RuntimeError,
+                     ~r/ENCRYPTION_PASSWORD.*SECRET_KEY_BASE.*placeholder/s,
+                     fn ->
+                       Secrets.encryption_password(:prod)
+                     end
       end
     end
   end
