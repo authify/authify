@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-22
+
+### Security
+
+- Resolved the Guardian JWT signing secret at runtime instead of build time, removing the compile-time config fallback that could bake the public placeholder into production images. `GUARDIAN_SECRET_KEY` (with `SECRET_KEY_BASE` fallback) is now loaded in `config/runtime.exs`; production refuses to start with missing, blank, or known placeholder secrets for Guardian, `SECRET_KEY_BASE`, or `ENCRYPTION_PASSWORD`, preventing forged JWTs from a public signing key. Deployments previously running on the placeholder will invalidate existing JWTs on upgrade
+
 ## [0.30.0] - 2026-12-20
 
 ### Added
@@ -1019,7 +1025,8 @@ Initial release of Authify - Multi-tenant Identity Provider
 - Req for HTTP client operations
 - Prometheus metrics with telemetry
 - Bandit web server
-[Unreleased]: https://github.com/authify/authify/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/authify/authify/compare/v0.30.1...HEAD
+[0.30.1]: https://github.com/authify/authify/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/authify/authify/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/authify/authify/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/authify/authify/compare/v0.28.1...v0.28.2
