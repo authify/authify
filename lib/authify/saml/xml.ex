@@ -5,7 +5,7 @@ defmodule Authify.SAML.XML do
 
   import SweetXml
   alias Authify.Accounts.User
-  alias Authify.SAML.{ServiceProvider, Session}
+  alias Authify.SAML.{ServiceProvider, Session, XMLSignature}
 
   defguardp is_empty_list(list) when list == []
 
@@ -64,6 +64,45 @@ defmodule Authify.SAML.XML do
   def parse_logout_request(nil), do: {:error, "SAML logout request cannot be empty"}
 
   @doc """
+  Verifies the signature on an incoming SAML AuthnRequest when the service
+  provider requires signed requests (`sign_requests: true`).
+
+  Returns `:ok` when the provider does not require signed requests. Otherwise
+  the request must contain a valid XML signature made by the certificate
+  configured on the service provider, covering the request root element.
+  """
+  def verify_request_signature(_saml_request_data, %ServiceProvider{sign_requests: false}) do
+    :ok
+  end
+
+  def verify_request_signature(
+        _saml_request_data,
+        %ServiceProvider{sign_requests: true, certificate: certificate}
+      )
+      when certificate in [nil, ""] do
+    {:error, "Service provider requires signed requests but has no certificate configured"}
+  end
+
+  def verify_request_signature(
+        saml_request_data,
+        %ServiceProvider{sign_requests: true, certificate: certificate}
+      ) do
+    with {:ok, xml} <- decode_saml_data(saml_request_data),
+         {:ok, true} <- XMLSignature.verify_signature(xml, certificate, require_root: true) do
+      :ok
+    else
+      {:ok, false} ->
+        {:error, "Invalid SAML request signature"}
+
+      {:error, reason} when is_binary(reason) ->
+        {:error, "Invalid SAML request signature: #{reason}"}
+
+      {:error, _reason} ->
+        {:error, "Invalid SAML request signature"}
+    end
+  end
+
+  @doc """
   Generate a SAML Response with Assertion, optionally signed.
   """
   def generate_saml_response(
@@ -109,12 +148,12 @@ defmodule Authify.SAML.XML do
     saml_response = """
     <?xml version="1.0" encoding="UTF-8"?>
     <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                     ID="#{response_id}"
-                     InResponseTo="#{session.request_id}"
-                     IssueInstant="#{DateTime.to_iso8601(now)}"
-                     Destination="#{sp.acs_url}"
+                     ID="#{xml_escape(response_id)}"
+                     InResponseTo="#{xml_escape(session.request_id)}"
+                     IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                     Destination="#{xml_escape(sp.acs_url)}"
                      Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2p:Status>
         <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
       </saml2p:Status>
@@ -140,26 +179,26 @@ defmodule Authify.SAML.XML do
 
     """
     <saml2:Assertion xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                     ID="#{assertion_id}"
-                     IssueInstant="#{DateTime.to_iso8601(now)}"
+                     ID="#{xml_escape(assertion_id)}"
+                     IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
                      Version="2.0">
-      <saml2:Issuer>#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer>#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2:Subject>
-        <saml2:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{session.subject_id}</saml2:NameID>
+        <saml2:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{xml_escape(session.subject_id)}</saml2:NameID>
         <saml2:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-          <saml2:SubjectConfirmationData InResponseTo="#{session.request_id}"
-                                         NotOnOrAfter="#{DateTime.to_iso8601(expires_at)}"
-                                         Recipient="#{sp.acs_url}"/>
+          <saml2:SubjectConfirmationData InResponseTo="#{xml_escape(session.request_id)}"
+                                         NotOnOrAfter="#{xml_escape(DateTime.to_iso8601(expires_at))}"
+                                         Recipient="#{xml_escape(sp.acs_url)}"/>
         </saml2:SubjectConfirmation>
       </saml2:Subject>
-      <saml2:Conditions NotBefore="#{DateTime.to_iso8601(now)}"
-                        NotOnOrAfter="#{DateTime.to_iso8601(expires_at)}">
+      <saml2:Conditions NotBefore="#{xml_escape(DateTime.to_iso8601(now))}"
+                        NotOnOrAfter="#{xml_escape(DateTime.to_iso8601(expires_at))}">
         <saml2:AudienceRestriction>
-          <saml2:Audience>#{sp.entity_id}</saml2:Audience>
+          <saml2:Audience>#{xml_escape(sp.entity_id)}</saml2:Audience>
         </saml2:AudienceRestriction>
       </saml2:Conditions>
-      <saml2:AuthnStatement AuthnInstant="#{DateTime.to_iso8601(now)}"
-                            SessionIndex="#{session.session_id}">
+      <saml2:AuthnStatement AuthnInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                            SessionIndex="#{xml_escape(session.session_id)}">
         <saml2:AuthnContext>
           <saml2:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml2:AuthnContextClassRef>
         </saml2:AuthnContext>
@@ -189,12 +228,12 @@ defmodule Authify.SAML.XML do
     saml_response = """
     <?xml version="1.0" encoding="UTF-8"?>
     <saml2p:LogoutResponse xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                           ID="#{response_id}"
-                           InResponseTo="#{logout_request.request_id}"
-                           IssueInstant="#{DateTime.to_iso8601(now)}"
-                           Destination="#{destination}"
+                           ID="#{xml_escape(response_id)}"
+                           InResponseTo="#{xml_escape(logout_request.request_id)}"
+                           IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                           Destination="#{xml_escape(destination)}"
                            Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2p:Status>
         <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
       </saml2p:Status>
@@ -218,14 +257,14 @@ defmodule Authify.SAML.XML do
     saml_request = """
     <?xml version="1.0" encoding="UTF-8"?>
     <saml2p:LogoutRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                          ID="#{request_id}"
-                          IssueInstant="#{DateTime.to_iso8601(now)}"
-                          Destination="#{destination}"
+                          ID="#{xml_escape(request_id)}"
+                          IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                          Destination="#{xml_escape(destination)}"
                           Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{issuer_url}</saml2:Issuer>
+      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
       <saml2:NameID xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
-                    Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{session.subject_id}</saml2:NameID>
-      <saml2p:SessionIndex>#{session.session_id}</saml2p:SessionIndex>
+                    Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">#{xml_escape(session.subject_id)}</saml2:NameID>
+      <saml2p:SessionIndex>#{xml_escape(session.session_id)}</saml2p:SessionIndex>
     </saml2p:LogoutRequest>
     """
 
@@ -248,7 +287,7 @@ defmodule Authify.SAML.XML do
     metadata = """
     <?xml version="1.0" encoding="UTF-8"?>
     <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
-                         entityID="#{issuer_url}">
+                         entityID="#{xml_escape(issuer_url)}">
       <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
         <md:KeyDescriptor use="signing">
           <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
@@ -259,13 +298,13 @@ defmodule Authify.SAML.XML do
         </md:KeyDescriptor>
         <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>
         <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-                                Location="#{sso_url}"/>
+                                Location="#{xml_escape(sso_url)}"/>
         <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-                                Location="#{sso_url}"/>
+                                Location="#{xml_escape(sso_url)}"/>
         <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
-                                Location="#{slo_url}"/>
+                                Location="#{xml_escape(slo_url)}"/>
         <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-                                Location="#{slo_url}"/>
+                                Location="#{xml_escape(slo_url)}"/>
       </md:IDPSSODescriptor>
     </md:EntityDescriptor>
     """
@@ -274,6 +313,19 @@ defmodule Authify.SAML.XML do
   end
 
   # Private helper functions
+
+  defp xml_escape(value) when is_nil(value), do: ""
+
+  defp xml_escape(value) when is_binary(value) do
+    value
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+    |> String.replace("'", "&apos;")
+  end
+
+  defp xml_escape(value), do: xml_escape(to_string(value))
 
   defp parse_authn_request_xml(xml) do
     xml
@@ -380,11 +432,11 @@ defmodule Authify.SAML.XML do
             values when is_list(values) and not is_empty_list(values) ->
               attribute_values =
                 Enum.map_join(values, "\n              ", fn value ->
-                  "<saml2:AttributeValue>#{Phoenix.HTML.html_escape(to_string(value)) |> Phoenix.HTML.safe_to_string()}</saml2:AttributeValue>"
+                  "<saml2:AttributeValue>#{xml_escape(value)}</saml2:AttributeValue>"
                 end)
 
               """
-              <saml2:Attribute Name="#{saml_attr}">
+              <saml2:Attribute Name="#{xml_escape(saml_attr)}">
                 #{attribute_values}
               </saml2:Attribute>
               """
@@ -392,8 +444,8 @@ defmodule Authify.SAML.XML do
             # Single-valued attribute
             value when is_binary(value) ->
               """
-              <saml2:Attribute Name="#{saml_attr}">
-                <saml2:AttributeValue>#{Phoenix.HTML.html_escape(value) |> Phoenix.HTML.safe_to_string()}</saml2:AttributeValue>
+              <saml2:Attribute Name="#{xml_escape(saml_attr)}">
+                <saml2:AttributeValue>#{xml_escape(value)}</saml2:AttributeValue>
               </saml2:Attribute>
               """
 
@@ -539,7 +591,7 @@ defmodule Authify.SAML.XML do
         ""
 
       cert_data ->
-        "<ds:X509Certificate>#{cert_data}</ds:X509Certificate>"
+        "<ds:X509Certificate>#{xml_escape(cert_data)}</ds:X509Certificate>"
     end
   end
 

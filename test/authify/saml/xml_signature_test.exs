@@ -203,6 +203,13 @@ defmodule Authify.SAML.XMLSignatureTest do
       end
     end
 
+    test "returns an error when the signature cannot be inserted", %{certificate: certificate} do
+      xml = "<test><content>No issuer element</content></test>"
+
+      assert {:error, reason} = XMLSignature.sign_xml(xml, certificate)
+      assert String.contains?(reason, "Failed to sign XML")
+    end
+
     test "signature insertion points work correctly", %{certificate: certificate} do
       xml = """
       <saml2:Response xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">
@@ -243,64 +250,170 @@ defmodule Authify.SAML.XMLSignatureTest do
     test "verifies valid signatures", %{certificate: certificate} do
       xml = """
       <test>
+        <Issuer>https://example.com</Issuer>
         <content>Sample content for verification</content>
       </test>
       """
 
-      # First sign the document
-      case XMLSignature.sign_xml(xml, certificate) do
-        {:ok, signed_xml} ->
-          # Then verify the signature
-          result = XMLSignature.verify_signature(signed_xml, certificate)
-
-          case result do
-            {:ok, true} ->
-              # Verification succeeded
-              assert true
-
-            {:ok, false} ->
-              # For our current setup (real key + placeholder certificate), verification will fail
-              assert true
-
-            {:error, _reason} ->
-              # Expected with our placeholder certificate setup
-              assert true
-          end
-
-        {:error, _reason} ->
-          # Signing failed - expected for placeholder certificates
-          assert String.contains?(certificate.private_key, "PLACEHOLDER")
-      end
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+      assert {:ok, true} = XMLSignature.verify_signature(signed_xml, certificate)
+      assert {:ok, true} = XMLSignature.verify_signature(signed_xml, certificate.certificate)
     end
 
     test "detects tampered signatures", %{certificate: certificate} do
-      xml = "<test><content>Original content</content></test>"
+      xml = "<test><Issuer>https://example.com</Issuer><content>Original content</content></test>"
 
-      case XMLSignature.sign_xml(xml, certificate) do
-        {:ok, signed_xml} ->
-          # Tamper with the content (but keep signature)
-          tampered_xml = String.replace(signed_xml, "Original content", "Tampered content")
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+      tampered_xml = String.replace(signed_xml, "Original content", "Tampered content")
 
-          result = XMLSignature.verify_signature(tampered_xml, certificate)
+      assert {:error, "digest_mismatch"} =
+               XMLSignature.verify_signature(tampered_xml, certificate)
+    end
 
-          case result do
-            {:ok, false} ->
-              # Correctly detected tampering
-              assert true
+    test "rejects unsigned XML", %{certificate: certificate} do
+      xml = "<test><content>No signature here</content></test>"
 
-            {:error, _reason} ->
-              # Expected with our placeholder certificate setup
-              assert true
+      assert {:error, "missing_signature_data"} = XMLSignature.verify_signature(xml, certificate)
+    end
 
-            {:ok, true} ->
-              # With our placeholder certificate, this might happen
-              assert true
-          end
+    test "rejects a signature made by a different certificate", %{certificate: certificate} do
+      other_org = organization_fixture()
 
-        {:error, _reason} ->
-          # Expected for placeholder certificates
-          assert String.contains?(certificate.private_key, "PLACEHOLDER")
-      end
+      {:ok, other_certificate} =
+        Certificates.generate_saml_signing_certificate(other_org, %{
+          "name" => "Other Verification Certificate"
+        })
+
+      xml =
+        "<test><Issuer>https://example.com</Issuer><content>Signed with another key</content></test>"
+
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+
+      assert {:ok, false} = XMLSignature.verify_signature(signed_xml, other_certificate)
+    end
+
+    test "rejects a document with multiple signatures", %{certificate: certificate} do
+      xml =
+        "<test><Issuer>https://example.com</Issuer><content>Multiple signatures</content></test>"
+
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+
+      extra_signature = """
+      <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+        <ds:SignedInfo/>
+      </ds:Signature>
+      """
+
+      doubly_signed = String.replace(signed_xml, "</test>", extra_signature <> "</test>")
+
+      assert {:error, "multiple_signatures"} =
+               XMLSignature.verify_signature(doubly_signed, certificate)
+    end
+
+    test "verifies signatures that cover a referenced element inside a response", %{
+      certificate: certificate
+    } do
+      assertion = """
+      <saml2:Assertion xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                       ID="_assertion_123"
+                       IssueInstant="2026-01-01T00:00:00Z"
+                       Version="2.0">
+        <saml2:Issuer>https://idp.example.com/saml/metadata</saml2:Issuer>
+        <saml2:Subject>
+          <saml2:NameID>user&amp;name</saml2:NameID>
+        </saml2:Subject>
+      </saml2:Assertion>
+      """
+
+      assert {:ok, signed_assertion} =
+               XMLSignature.sign_xml(assertion, certificate,
+                 reference_uri: "#_assertion_123",
+                 insertion_point: :after_issuer
+               )
+
+      response = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                       xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                       ID="_response_123"
+                       Version="2.0">
+        <saml2:Issuer>https://idp.example.com/saml/metadata</saml2:Issuer>
+        #{signed_assertion}
+      </saml2p:Response>
+      """
+
+      assert {:ok, true} = XMLSignature.verify_signature(response, certificate)
+
+      assert {:error, "signature_target_not_root"} =
+               XMLSignature.verify_signature(response, certificate, require_root: true)
+
+      tampered_response = String.replace(response, "user&amp;name", "attacker")
+
+      assert {:error, "digest_mismatch"} =
+               XMLSignature.verify_signature(tampered_response, certificate)
+    end
+
+    test "rejects unsupported signature algorithms", %{certificate: certificate} do
+      xml = "<test><Issuer>https://example.com</Issuer><content>Algorithm</content></test>"
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+
+      unsupported =
+        String.replace(
+          signed_xml,
+          "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+          "http://www.w3.org/2001/04/xmldsig-more#rsa-sha1"
+        )
+
+      assert {:error, "unsupported_signature_algorithm"} =
+               XMLSignature.verify_signature(unsupported, certificate)
+    end
+
+    test "verifies signed requests that inherit the ds namespace from the Signature element", %{
+      certificate: certificate
+    } do
+      xml = """
+      <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                           xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                           ID="_request_123"
+                           Version="2.0">
+        <saml2:Issuer>https://sp.example.com</saml2:Issuer>
+      </saml2p:AuthnRequest>
+      """
+
+      assert {:ok, signed_xml} =
+               XMLSignature.sign_xml(xml, certificate, reference_uri: "#_request_123")
+
+      inherited_namespace =
+        String.replace(
+          signed_xml,
+          ~s(<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">),
+          "<ds:SignedInfo>"
+        )
+
+      assert {:ok, true} =
+               XMLSignature.verify_signature(inherited_namespace, certificate, require_root: true)
+    end
+
+    test "requires the signature reference to target the document root when requested", %{
+      certificate: certificate
+    } do
+      xml = """
+      <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                           xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                           ID="_request_abc"
+                           Version="2.0">
+        <saml2:Issuer>https://sp.example.com</saml2:Issuer>
+        <saml2p:Extensions ID="_extensions_abc"/>
+      </saml2p:AuthnRequest>
+      """
+
+      assert {:ok, signed_xml} =
+               XMLSignature.sign_xml(xml, certificate, reference_uri: "#_request_abc")
+
+      assert {:ok, true} =
+               XMLSignature.verify_signature(signed_xml, certificate, require_root: true)
+
+      assert {:ok, true} = XMLSignature.verify_signature(signed_xml, certificate)
     end
   end
 

@@ -177,7 +177,9 @@ defmodule AuthifyWeb.SAMLController do
         {:ok, request_info} ->
           case SAML.get_service_provider_by_entity_id(request_info.issuer, organization) do
             %SAML.ServiceProvider{} = sp ->
-              create_saml_session(conn, request_info, sp, relay_state)
+              with :ok <- SAML.verify_saml_request_signature(saml_request, sp) do
+                create_saml_session(conn, request_info, sp, relay_state)
+              end
 
             nil ->
               {:error, "Unknown service provider: #{request_info.issuer}"}
