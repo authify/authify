@@ -146,7 +146,7 @@ defmodule AuthifyWeb.API.ApplicationsController do
         app_type = application_params["application_type"] || "oauth2_app"
 
         if can_access_application_type?(scopes, app_type, :write) do
-          case ensure_application_scope_entitlement(conn, application_params) do
+          case ensure_application_scope_entitlement(conn, application_params, []) do
             :ok ->
               attrs = Map.put(application_params, "organization_id", organization.id)
 
@@ -209,7 +209,9 @@ defmodule AuthifyWeb.API.ApplicationsController do
           application = OAuth.get_application!(id, organization)
 
           if can_access_application_type?(scopes, application.application_type, :write) do
-            case ensure_application_scope_entitlement(conn, application_params) do
+            existing_scopes = OAuth.Application.scopes_list(application)
+
+            case ensure_application_scope_entitlement(conn, application_params, existing_scopes) do
               :ok ->
                 case OAuth.update_application(application, application_params) do
                   {:ok, updated_application} ->
@@ -357,35 +359,14 @@ defmodule AuthifyWeb.API.ApplicationsController do
       application = OAuth.get_application!(id, organization)
 
       if can_access_application_type?(scopes, application.application_type, :write) do
-        # Generate new client secret
-        new_secret = :crypto.strong_rand_bytes(32) |> Base.hex_encode32(case: :lower)
+        existing_scopes = OAuth.Application.scopes_list(application)
 
-        case OAuth.regenerate_application_secret(application, new_secret) do
-          {:ok, updated_application} ->
-            # Log audit event
-            AuditHelper.log_event_async(
-              conn,
-              :oauth_client_secret_regenerated,
-              "oauth_application",
-              updated_application.id,
-              "success",
-              %{
-                application_type: updated_application.application_type,
-                name: updated_application.name
-              }
-            )
+        case ensure_application_scope_entitlement(conn, %{}, existing_scopes) do
+          :ok ->
+            regenerate_secret_for_application(conn, application)
 
-            # Return the new secret in response (only time it's shown)
-            application_with_secret =
-              updated_application
-              |> Map.from_struct()
-              |> Map.put(:client_secret_display, new_secret)
-              |> Map.put(:__struct__, Authify.OAuth.Application)
-
-            render_api_response(conn, application_with_secret, resource_type: "application")
-
-          {:error, changeset} ->
-            render_validation_errors(conn, changeset)
+          {:error, response} ->
+            response
         end
       else
         render_error_response(
@@ -403,6 +384,43 @@ defmodule AuthifyWeb.API.ApplicationsController do
           "resource_not_found",
           "Application not found in organization"
         )
+    end
+  end
+
+  # Generate a new client secret for an application and return it in the
+  # response (the only time the secret is shown). The caller has already
+  # passed the admin-actor, application-type, and scope-entitlement gates, so
+  # it holds every privileged scope the application carries and cannot mint a
+  # token with broader authority than its own.
+  defp regenerate_secret_for_application(conn, application) do
+    new_secret = :crypto.strong_rand_bytes(32) |> Base.hex_encode32(case: :lower)
+
+    case OAuth.regenerate_application_secret(application, new_secret) do
+      {:ok, updated_application} ->
+        # Log audit event
+        AuditHelper.log_event_async(
+          conn,
+          :oauth_client_secret_regenerated,
+          "oauth_application",
+          updated_application.id,
+          "success",
+          %{
+            application_type: updated_application.application_type,
+            name: updated_application.name
+          }
+        )
+
+        # Return the new secret in response (only time it's shown)
+        application_with_secret =
+          updated_application
+          |> Map.from_struct()
+          |> Map.put(:client_secret_display, new_secret)
+          |> Map.put(:__struct__, Authify.OAuth.Application)
+
+        render_api_response(conn, application_with_secret, resource_type: "application")
+
+      {:error, changeset} ->
+        render_validation_errors(conn, changeset)
     end
   end
 
@@ -440,24 +458,34 @@ defmodule AuthifyWeb.API.ApplicationsController do
     end
   end
 
-  # The scopes assigned to an application must be within the caller's
-  # entitlements: a narrow-scoped PAT or service-account credential must not
-  # be able to mint or re-scope an application with management scopes it does
-  # not hold itself. This is the application-side analogue of the PAT
-  # scope-subset rule; full-authority session/JWT callers hold every API
-  # scope, so the check passes for them naturally. Only management and SCIM
-  # scopes are verified — those are the scopes that grant management
-  # capabilities. Standard OAuth scopes (openid, profile, email, ...) and
-  # org-defined custom scopes are not management capabilities and are left to
-  # the changeset's validation.
-  defp ensure_application_scope_entitlement(conn, application_params) do
-    assigned = parse_assigned_scopes(application_params)
+  # The scopes an application will carry after an operation must be within the
+  # caller's entitlements: a narrow-scoped PAT or service-account credential
+  # must not be able to mint, re-scope, or leverage an application with
+  # management scopes it does not hold itself. This is the application-side
+  # analogue of the PAT scope-subset rule; full-authority session/JWT callers
+  # hold every API scope, so the check passes for them naturally.
+  #
+  # The entitlement is evaluated against the *effective* resulting scopes: the
+  # scopes requested by the operation when any are provided, otherwise the
+  # application's existing scopes (an update changeset keeps existing scopes
+  # when none are supplied or when they are blank). Checking the effective set
+  # closes the gap where a narrow caller could otherwise retain or mint an
+  # application's broader privileged scopes by omitting `scopes` on update, or
+  # by regenerating the secret of an already-broader application.
+  #
+  # Only management and SCIM scopes are verified — those are the scopes that
+  # grant management capabilities. Standard OAuth scopes (openid, profile,
+  # email, ...) and org-defined custom scopes are not management capabilities
+  # and are left to the changeset's validation.
+  defp ensure_application_scope_entitlement(conn, application_params, existing_scopes) do
+    requested = parse_assigned_scopes(application_params)
+    effective = if requested == [], do: existing_scopes, else: requested
 
     privileged = Authify.Scopes.management_api_scopes() ++ Authify.Scopes.scim_scopes()
     provided = conn.assigns[:current_scopes] || []
 
     unauthorized =
-      assigned
+      effective
       |> Enum.filter(&(&1 in privileged))
       |> Enum.reject(&scope_covered_by?(&1, provided))
 
@@ -471,7 +499,7 @@ defmodule AuthifyWeb.API.ApplicationsController do
            conn,
            :forbidden,
            "insufficient_scope",
-           "A credential cannot assign an application scopes it does not hold",
+           "A credential cannot manage an application with scopes it does not hold",
            %{requested: scopes, provided: provided}
          )}
     end
