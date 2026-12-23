@@ -140,45 +140,49 @@ defmodule Authify.SAML.XML do
     # Response). When sign_assertions is false, issue an unsigned assertion.
     assertion_xml = build_assertion(session, sp, user, assertion_id, issuer_url, now, expires_at)
 
-    assertion =
-      if sign_assertion?(sp, options) do
-        case get_signing_certificate_struct(sp.organization_id) do
-          %Authify.Accounts.Certificate{} = cert ->
-            case Authify.SAML.XMLSignature.sign_xml(assertion_xml, cert,
-                   reference_uri: "#" <> assertion_id,
-                   insertion_point: :after_issuer
-                 ) do
-              {:ok, signed_assertion} ->
-                signed_assertion
+    with {:ok, assertion} <-
+           sign_assertion(assertion_xml, assertion_id, sp, options) do
+      saml_response = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                       ID="#{xml_escape(response_id)}"
+                       InResponseTo="#{xml_escape(session.request_id)}"
+                       IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
+                       Destination="#{xml_escape(sp.acs_url)}"
+                       Version="2.0">
+        <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
+        <saml2p:Status>
+          <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
+        </saml2p:Status>
+        #{assertion}
+      </saml2p:Response>
+      """
 
-              {:error, reason} ->
-                {:error, "Failed to sign SAML assertion: #{reason}"}
-            end
+      {:ok, String.trim(saml_response)}
+    end
+  end
 
-          nil ->
-            assertion_xml
-        end
-      else
-        assertion_xml
+  defp sign_assertion(assertion_xml, assertion_id, %ServiceProvider{} = sp, options) do
+    if sign_assertion?(sp, options) do
+      case get_signing_certificate_struct(sp.organization_id) do
+        %Authify.Accounts.Certificate{} = cert ->
+          case XMLSignature.sign_xml(assertion_xml, cert,
+                 reference_uri: "#" <> assertion_id,
+                 insertion_point: :after_issuer
+               ) do
+            {:ok, signed_assertion} ->
+              {:ok, signed_assertion}
+
+            {:error, reason} ->
+              {:error, "Failed to sign SAML assertion: #{reason}"}
+          end
+
+        nil ->
+          {:ok, assertion_xml}
       end
-
-    saml_response = """
-    <?xml version="1.0" encoding="UTF-8"?>
-    <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
-                     ID="#{xml_escape(response_id)}"
-                     InResponseTo="#{xml_escape(session.request_id)}"
-                     IssueInstant="#{xml_escape(DateTime.to_iso8601(now))}"
-                     Destination="#{xml_escape(sp.acs_url)}"
-                     Version="2.0">
-      <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">#{xml_escape(issuer_url)}</saml2:Issuer>
-      <saml2p:Status>
-        <saml2p:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
-      </saml2p:Status>
-      #{assertion}
-    </saml2p:Response>
-    """
-
-    {:ok, String.trim(saml_response)}
+    else
+      {:ok, assertion_xml}
+    end
   end
 
   # Build the (unsigned) SAML assertion element. Signing, if requested, is applied
@@ -582,7 +586,9 @@ defmodule Authify.SAML.XML do
   end
 
   defp looks_like_base64?(data) do
-    String.match?(data, ~r/^[A-Za-z0-9+\/]+=*$/) and String.length(data) > 50
+    normalized = String.replace(data, ~r/\s+/, "")
+
+    String.match?(normalized, ~r/^[A-Za-z0-9+\/]+=*$/) and String.length(normalized) > 50
   end
 
   defp decode_base64_saml(data) do

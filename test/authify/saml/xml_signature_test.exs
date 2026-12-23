@@ -62,6 +62,18 @@ defmodule Authify.SAML.XMLSignatureTest do
                ~s(<root xmlns="urn:default" xmlns:ds="urn:ds" ds:a="1"><x></x></root>)
     end
 
+    test "preserves document-level processing instructions" do
+      xml = "<?pi data?><root><child/></root><?after data?>"
+
+      assert XMLSignature.canonicalize_xml(xml) ==
+               "<?pi data?>\n<root><child></child></root>\n<?after data?>"
+    end
+
+    test "preserves carriage return character references in text nodes" do
+      assert XMLSignature.canonicalize_xml("<root>a&#x9;b&#xA;c&#xD;d</root>") ==
+               "<root>a\tb\nc&#xD;d</root>"
+    end
+
     test "preserves processing instructions and drops comments" do
       xml = "<root><?target some data?><!-- comment --><child>x</child></root>"
 
@@ -272,6 +284,53 @@ defmodule Authify.SAML.XMLSignatureTest do
           # Expected for placeholder certificates
           assert String.contains?(certificate.private_key, "PLACEHOLDER")
       end
+    end
+
+    test "signs descendant references by digesting the referenced element", %{
+      certificate: certificate
+    } do
+      xml = """
+      <saml2p:Response xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                       xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                       ID="_response_desc"
+                       Version="2.0">
+        <saml2:Issuer>https://idp.example.com</saml2:Issuer>
+        <saml2:Assertion ID="_assertion_desc">
+          <saml2:Issuer>https://idp.example.com</saml2:Issuer>
+          <saml2:Subject><saml2:NameID>subject</saml2:NameID></saml2:Subject>
+        </saml2:Assertion>
+      </saml2p:Response>
+      """
+
+      assert {:ok, signed_xml} =
+               XMLSignature.sign_xml(xml, certificate,
+                 reference_uri: "#_assertion_desc",
+                 insertion_point: {:after_element, "saml2:Assertion"}
+               )
+
+      assert {:ok, true} = XMLSignature.verify_signature(signed_xml, certificate)
+
+      assert {:ok, %{canonical_xml: assertion_xml}} =
+               XMLSignature.verify_signature_element(signed_xml, certificate)
+
+      assert assertion_xml =~ ~s(ID="_assertion_desc")
+      refute assertion_xml =~ "_response_desc"
+    end
+
+    test "inserts only one signature when multiple issuers are present", %{
+      certificate: certificate
+    } do
+      xml = """
+      <root>
+        <Issuer>first</Issuer>
+        <Issuer>second</Issuer>
+        <child>value</child>
+      </root>
+      """
+
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+      assert length(Regex.scan(~r/<ds:Signature\b/, signed_xml)) == 1
+      assert {:ok, true} = XMLSignature.verify_signature(signed_xml, certificate)
     end
   end
 

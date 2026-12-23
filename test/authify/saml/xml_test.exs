@@ -112,6 +112,46 @@ defmodule Authify.SAML.XMLTest do
     end
   end
 
+  describe "request parsing" do
+    test "accepts line-wrapped Base64 SAML requests" do
+      encoded =
+        Authify.SAMLFixtures.sample_saml_request()
+        |> Base.encode64()
+        |> String.codepoints()
+        |> Enum.chunk_every(40)
+        |> Enum.map_join("\n", &Enum.join/1)
+
+      assert {:ok, request} = SAML.parse_saml_request(encoded)
+      assert is_binary(request.request_id)
+    end
+  end
+
+  describe "SAML response signing errors" do
+    test "propagates signing errors instead of interpolating them into XML" do
+      organization = organization_fixture()
+
+      {:ok, _certificate} =
+        Authify.Certificates.generate_saml_signing_certificate(organization, %{
+          "name" => "Broken XML Signing Certificate",
+          "is_active" => true
+        })
+
+      user = user_for_organization_fixture(organization)
+      sp = service_provider_fixture(%{organization: organization, sign_assertions: true})
+
+      session = %Authify.SAML.Session{
+        session_id: "session-id",
+        request_id: "_request",
+        subject_id: "invalid-xml-char-" <> <<0>>,
+        issued_at: DateTime.utc_now(),
+        expires_at: DateTime.add(DateTime.utc_now(), 300, :second)
+      }
+
+      assert {:error, "Failed to sign SAML assertion: " <> _reason} =
+               XML.generate_saml_response(session, sp, user, sign: true)
+    end
+  end
+
   describe "malformed XML handling" do
     test "parse_saml_request returns a structured error instead of exiting" do
       malformed = Base.encode64("<root><unclosed>  " <> String.duplicate(" ", 200))

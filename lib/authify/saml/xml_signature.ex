@@ -20,22 +20,21 @@ defmodule Authify.SAML.XMLSignature do
   Signs an XML document by inserting a ds:Signature element.
   """
   def sign_xml(xml_string, %Certificate{} = certificate, options \\ []) do
-    # Parse XML to ensure it's well-formed
-    SweetXml.parse(xml_string)
+    reference_uri = Keyword.get(options, :reference_uri, "")
 
-    # Canonicalize the XML
-    canonical_xml = canonicalize_xml(xml_string)
+    with {:ok, parsed, sentinel} <- parse_xml_document(xml_string),
+         {:ok, target_element} <- resolve_signing_target(parsed, reference_uri) do
+      canonical_xml = canonicalize_target(target_element, nil, sentinel)
+      signature_element = create_signature(canonical_xml, certificate, options)
+      signed_xml = insert_signature(xml_string, signature_element, options)
 
-    # Create the signature
-    signature_element = create_signature(canonical_xml, certificate, options)
-
-    # Insert the signature into the XML without changing surrounding text nodes
-    signed_xml = insert_signature(xml_string, signature_element, options)
-
-    if signed_xml == xml_string do
-      raise "could not insert signature element"
+      if signed_xml == xml_string do
+        raise "could not insert signature element"
+      else
+        {:ok, signed_xml}
+      end
     else
-      {:ok, signed_xml}
+      {:error, reason} -> {:error, "Failed to sign XML: #{reason}"}
     end
   rescue
     error ->
@@ -104,7 +103,7 @@ defmodule Authify.SAML.XMLSignature do
 
   def verify_signature_element(signed_xml, certificate_pem, options)
       when is_binary(signed_xml) and is_binary(certificate_pem) and is_list(options) do
-    with {:ok, parsed} <- parse_xml_document(signed_xml),
+    with {:ok, parsed, sentinel} <- parse_xml_document(signed_xml),
          {:ok, signature_element} <- extract_single_signature(parsed),
          {:ok, signature_info} <- extract_signature_info(signature_element),
          {:ok, target_element} <-
@@ -115,10 +114,10 @@ defmodule Authify.SAML.XMLSignature do
              options
            ),
          {:ok, public_key} <- extract_public_key(certificate_pem) do
-      canonical_target = canonicalize_element_without(target_element, signature_element)
+      canonical_target = canonicalize_target(target_element, signature_element, sentinel)
 
       with :ok <- verify_digest(canonical_target, signature_info.digest_value),
-           :ok <- verify_signature_value(signature_info, public_key) do
+           :ok <- verify_signature_value(signature_info, public_key, sentinel) do
         {:ok, %{element: target_element, canonical_xml: canonical_target}}
       end
     end
@@ -172,14 +171,17 @@ defmodule Authify.SAML.XMLSignature do
   follows the C14N rules.
   """
   def canonicalize_xml(xml_string) when is_binary(xml_string) do
-    parsed = SweetXml.parse(xml_string)
-    canonicalize_element(parsed, %{}, nil)
+    case parse_xml_document(xml_string) do
+      {:ok, parsed, sentinel} -> canonicalize_target(parsed, nil, sentinel)
+      {:error, reason} -> raise ArgumentError, reason
+    end
   end
 
   # Private helper functions
 
   defp parse_xml_document(xml) do
-    {:ok, SweetXml.parse(xml)}
+    {protected_xml, sentinel} = protect_cr_references(xml)
+    {:ok, SweetXml.parse(protected_xml, document: true), sentinel}
   rescue
     error ->
       {:error, "Failed to parse XML: #{inspect(error)}"}
@@ -189,6 +191,35 @@ defmodule Authify.SAML.XMLSignature do
 
     :throw, reason ->
       {:error, "Failed to parse XML: #{inspect(reason)}"}
+  end
+
+  defp protect_cr_references(xml) do
+    sentinel = find_cr_sentinel(xml)
+
+    protected =
+      Regex.split(
+        ~r/(<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>)/s,
+        xml,
+        include_captures: true
+      )
+      |> Enum.map_join(fn segment ->
+        if String.starts_with?(segment, "<![CDATA[") or
+             String.starts_with?(segment, "<!--") or
+             String.starts_with?(segment, "<?") do
+          segment
+        else
+          Regex.replace(~r/&#(?:[xX]0*[dD]|0*13);/, segment, sentinel)
+        end
+      end)
+
+    {protected, sentinel}
+  end
+
+  defp find_cr_sentinel(xml) do
+    Enum.find_value(0xF0000..0xF00FF, "\u{F0000}", fn codepoint ->
+      candidate = <<codepoint::utf8>>
+      if String.contains?(xml, candidate), do: nil, else: candidate
+    end)
   end
 
   defp certificate_pem(%Certificate{certificate: certificate_pem})
@@ -343,7 +374,7 @@ defmodule Authify.SAML.XMLSignature do
               {:error, "signature_target_not_found"}
 
             [target] ->
-              if require_root and target != parsed do
+              if require_root and target != root_element(parsed) do
                 {:error, "signature_target_not_root"}
               else
                 {:ok, target}
@@ -366,6 +397,31 @@ defmodule Authify.SAML.XMLSignature do
     end
   end
 
+  defp resolve_signing_target(parsed, reference_uri) do
+    cond do
+      reference_uri in [nil, ""] ->
+        {:ok, parsed}
+
+      String.starts_with?(reference_uri, "#") and String.length(reference_uri) > 1 ->
+        id = String.replace_prefix(reference_uri, "#", "")
+
+        case find_elements_by_id(parsed, id) do
+          [target] -> {:ok, target}
+          [] -> {:error, "signature_target_not_found"}
+          _ -> {:error, "multiple_signature_targets"}
+        end
+
+      true ->
+        {:error, "unsupported_signature_reference"}
+    end
+  end
+
+  defp root_element({:xmlDocument, content}) do
+    Enum.find(content, &match?({:xmlElement, _, _, _, _, _, _, _, _, _, _, _}, &1))
+  end
+
+  defp root_element(element), do: element
+
   defp verify_digest(canonical_xml, digest_base64) do
     calculated_digest_base64 =
       canonical_xml
@@ -379,10 +435,11 @@ defmodule Authify.SAML.XMLSignature do
     end
   end
 
-  defp verify_signature_value(signature_info, public_key) do
+  defp verify_signature_value(signature_info, public_key, sentinel) do
     case decode_base64_signature(signature_info.signature_value) do
       {:ok, signature_bytes} ->
-        canonical_signed_info = canonicalize_element(signature_info.signed_info, %{}, nil)
+        canonical_signed_info =
+          canonicalize_element(signature_info.signed_info, %{}, nil, sentinel)
 
         if :public_key.verify(canonical_signed_info, :sha256, signature_bytes, public_key) do
           :ok
@@ -447,6 +504,10 @@ defmodule Authify.SAML.XMLSignature do
     self ++ Enum.flat_map(children, &find_elements(&1, target_name))
   end
 
+  defp find_elements({:xmlDocument, content}, target_name) do
+    find_elements(content, target_name)
+  end
+
   defp find_elements(list, target_name) when is_list(list) do
     Enum.flat_map(list, &find_elements(&1, target_name))
   end
@@ -466,6 +527,10 @@ defmodule Authify.SAML.XMLSignature do
       end
 
     self ++ Enum.flat_map(children, &find_elements_by_id(&1, id))
+  end
+
+  defp find_elements_by_id({:xmlDocument, content}, id) do
+    find_elements_by_id(content, id)
   end
 
   defp find_elements_by_id(list, id) when is_list(list) do
@@ -509,15 +574,52 @@ defmodule Authify.SAML.XMLSignature do
     attributes
   end
 
-  defp canonicalize_element_without(target_element, excluded_element) do
-    canonicalize_element(target_element, %{}, excluded_element)
+  defp canonicalize_target(target, excluded_element, sentinel) do
+    canonicalize_element(target, %{}, excluded_element, sentinel)
+  end
+
+  defp canonicalize_element(
+         {:xmlDocument, content},
+         _rendered_namespaces,
+         excluded_element,
+         sentinel
+       ) do
+    nodes =
+      Enum.filter(content, fn node ->
+        match?({:xmlElement, _, _, _, _, _, _, _, _, _, _, _}, node) or
+          match?({:xmlPI, _, _, _, _}, node)
+      end)
+
+    root_index =
+      Enum.find_index(nodes, &match?({:xmlElement, _, _, _, _, _, _, _, _, _, _, _}, &1))
+
+    if is_nil(root_index) do
+      ""
+    else
+      {before_nodes, [root | after_nodes]} = Enum.split(nodes, root_index)
+
+      before_xml =
+        Enum.map_join(before_nodes, "", fn pi ->
+          canonicalize_element(pi, %{}, excluded_element, sentinel) <> "\n"
+        end)
+
+      root_xml = canonicalize_element(root, %{}, excluded_element, sentinel)
+
+      after_xml =
+        Enum.map_join(after_nodes, "", fn pi ->
+          "\n" <> canonicalize_element(pi, %{}, excluded_element, sentinel)
+        end)
+
+      before_xml <> root_xml <> after_xml
+    end
   end
 
   defp canonicalize_element(
          {:xmlElement, name, _expanded, _nsinfo, namespace, _parents, _pos, attributes, children,
           _language, _xmlbase, _elementdef} = element,
          rendered_namespaces,
-         excluded_element
+         excluded_element,
+         sentinel
        ) do
     if excluded_element != nil and element == excluded_element do
       ""
@@ -530,11 +632,13 @@ defmodule Authify.SAML.XMLSignature do
         render_namespace_declarations(tag_name, normal_attributes, in_scope, rendered_namespaces)
 
       sorted_attributes = sort_attributes(normal_attributes, in_scope)
-      attr_string = format_attributes(namespace_declarations ++ sorted_attributes)
+
+      attr_string =
+        format_attributes(namespace_declarations ++ sorted_attributes, sentinel)
 
       children_xml =
         Enum.map_join(children, "", fn child ->
-          canonicalize_element(child, rendered_after, excluded_element)
+          canonicalize_element(child, rendered_after, excluded_element, sentinel)
         end)
 
       "<#{tag_name}#{attr_string}>#{children_xml}</#{tag_name}>"
@@ -544,17 +648,19 @@ defmodule Authify.SAML.XMLSignature do
   defp canonicalize_element(
          {:xmlText, _parents, _pos, _language, value, _type},
          _rendered_namespaces,
-         _excluded_element
+         _excluded_element,
+         sentinel
        ) do
     value
     |> value_to_string()
-    |> escape_text_value()
+    |> escape_text_value(sentinel)
   end
 
   defp canonicalize_element(
          {:xmlPI, target, _parents, _pos, data},
          _rendered_namespaces,
-         _excluded_element
+         _excluded_element,
+         _sentinel
        ) do
     data_string = value_to_string(data)
 
@@ -565,7 +671,7 @@ defmodule Authify.SAML.XMLSignature do
     end
   end
 
-  defp canonicalize_element(_other, _rendered_namespaces, _excluded_element), do: ""
+  defp canonicalize_element(_other, _rendered_namespaces, _excluded_element, _sentinel), do: ""
 
   defp namespace_map({:xmlNamespace, default, nodes}) do
     map =
@@ -679,18 +785,18 @@ defmodule Authify.SAML.XMLSignature do
   defp attribute_namespace_uri("xml", _in_scope), do: "http://www.w3.org/XML/1998/namespace"
   defp attribute_namespace_uri(prefix, in_scope), do: Map.get(in_scope, prefix, "")
 
-  defp format_attributes([]), do: ""
+  defp format_attributes([], _sentinel), do: ""
 
-  defp format_attributes(attributes) do
+  defp format_attributes(attributes, sentinel) do
     attr_strings =
       Enum.map(attributes, fn {name, value} ->
-        "#{name}=\"#{escape_attribute_value(value)}\""
+        "#{name}=\"#{escape_attribute_value(value, sentinel)}\""
       end)
 
     " " <> Enum.join(attr_strings, " ")
   end
 
-  defp escape_attribute_value(value) do
+  defp escape_attribute_value(value, sentinel) do
     value
     |> String.replace("&", "&amp;")
     |> String.replace("<", "&lt;")
@@ -698,15 +804,25 @@ defmodule Authify.SAML.XMLSignature do
     |> String.replace("\t", "&#x9;")
     |> String.replace("\n", "&#xA;")
     |> String.replace("\r", "&#xD;")
+    |> restore_cr_sentinel(sentinel)
   end
 
-  defp escape_text_value(value) do
+  defp escape_text_value(value, sentinel) do
     value
     |> String.replace("&", "&amp;")
     |> String.replace("<", "&lt;")
     |> String.replace(">", "&gt;")
     |> String.replace("\r", "&#xD;")
+    |> restore_cr_sentinel(sentinel)
   end
+
+  defp restore_cr_sentinel(value, sentinel) when is_binary(sentinel) and sentinel != "" do
+    if String.contains?(value, sentinel),
+      do: String.replace(value, sentinel, "&#xD;"),
+      else: value
+  end
+
+  defp restore_cr_sentinel(value, _sentinel), do: value
 
   defp to_name_string(nil), do: ""
   defp to_name_string(value) when is_binary(value), do: value
@@ -763,12 +879,12 @@ defmodule Authify.SAML.XMLSignature do
 
     # Build complete signature element
     """
-    <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="#{escape_attribute_value(signature_id)}">
+    <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="#{escape_attribute_value(signature_id, "")}">
       #{signed_info}
-      <ds:SignatureValue>#{escape_text_value(signature_value_base64)}</ds:SignatureValue>
+      <ds:SignatureValue>#{escape_text_value(signature_value_base64, "")}</ds:SignatureValue>
       <ds:KeyInfo>
         <ds:X509Data>
-          <ds:X509Certificate>#{escape_text_value(cert_data)}</ds:X509Certificate>
+          <ds:X509Certificate>#{escape_text_value(cert_data, "")}</ds:X509Certificate>
         </ds:X509Data>
       </ds:KeyInfo>
     </ds:Signature>
@@ -783,13 +899,13 @@ defmodule Authify.SAML.XMLSignature do
     <ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
       <ds:CanonicalizationMethod Algorithm="#{@exclusive_c14n_method}"/>
       <ds:SignatureMethod Algorithm="#{@supported_signature_method}"/>
-      <ds:Reference URI="#{escape_attribute_value(reference_uri)}">
+      <ds:Reference URI="#{escape_attribute_value(reference_uri, "")}">
         <ds:Transforms>
           <ds:Transform Algorithm="#{@enveloped_signature_transform}"/>
           <ds:Transform Algorithm="#{@exclusive_c14n_method}"/>
         </ds:Transforms>
         <ds:DigestMethod Algorithm="#{@supported_digest_method}"/>
-        <ds:DigestValue>#{escape_text_value(digest_base64)}</ds:DigestValue>
+        <ds:DigestValue>#{escape_text_value(digest_base64, "")}</ds:DigestValue>
       </ds:Reference>
     </ds:SignedInfo>
     """
@@ -848,19 +964,20 @@ defmodule Authify.SAML.XMLSignature do
         # nodes, so removing the signature restores the original document.
         String.replace(
           xml_string,
-          ~r/(<(?:\w+:)?Issuer[^>]*>.*?<\/(?:\w+:)?Issuer>)/,
-          "\\1#{signature_element}"
+          ~r/(<(?:\w+:)?Issuer[^>]*>.*?<\/(?:\w+:)?Issuer>)/s,
+          "\\1#{signature_element}",
+          global: false
         )
 
       :before_close ->
         # Insert before the closing tag of the root element
-        String.replace(xml_string, ~r/(<\/[^>]+>\s*)$/, "#{signature_element}\\1")
+        String.replace(xml_string, ~r/(<\/[^>]+>\s*)$/, "#{signature_element}\\1", global: false)
 
       {:after_element, element_name} ->
         # Insert after a specific element
         escaped_name = Regex.escape(to_string(element_name))
-        pattern = ~r/(<#{escaped_name}[^>]*>.*?<\/#{escaped_name}>)/
-        String.replace(xml_string, pattern, "\\1#{signature_element}")
+        pattern = ~r/(<#{escaped_name}[^>]*>.*?<\/#{escaped_name}>)/s
+        String.replace(xml_string, pattern, "\\1#{signature_element}", global: false)
     end
   end
 
