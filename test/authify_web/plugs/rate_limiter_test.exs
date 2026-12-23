@@ -174,6 +174,96 @@ defmodule AuthifyWeb.Plugs.RateLimiterTest do
     end
   end
 
+  describe "client IP resolution with X-Forwarded-For" do
+    setup do
+      enable_rate_limiting()
+      :ok
+    end
+
+    test "ignores rotated spoofed X-Forwarded-For headers from untrusted peers" do
+      scope = "xff_spoof_#{System.unique_integer([:positive])}"
+      opts = [scale_ms: 60_000, limit: 3, scope: scope]
+      peer = {203, 0, 113, 10}
+
+      on_exit(fn -> reset_bucket("#{scope}:203.0.113.10", 60_000) end)
+      reset_bucket("#{scope}:203.0.113.10", 60_000)
+
+      for i <- 1..3 do
+        conn =
+          build_conn()
+          |> Map.put(:remote_ip, peer)
+          |> put_req_header("x-forwarded-for", "198.51.100.#{i}")
+          |> RateLimiter.rate_limit(opts)
+
+        refute conn.halted
+      end
+
+      conn =
+        build_conn()
+        |> Map.put(:remote_ip, peer)
+        |> put_req_header("x-forwarded-for", "198.51.100.99")
+        |> RateLimiter.rate_limit(opts)
+
+      assert conn.halted
+      assert conn.status == 429
+    end
+
+    test "uses forwarded client IPs from a configured trusted proxy" do
+      original = Application.get_env(:authify, :trusted_proxies)
+      Application.put_env(:authify, :trusted_proxies, ["10.0.0.0/8"])
+
+      on_exit(fn ->
+        if original == nil do
+          Application.delete_env(:authify, :trusted_proxies)
+        else
+          Application.put_env(:authify, :trusted_proxies, original)
+        end
+      end)
+
+      scope = "xff_proxy_#{System.unique_integer([:positive])}"
+      opts = [scale_ms: 60_000, limit: 2, scope: scope]
+      proxy = {10, 0, 0, 2}
+
+      on_exit(fn ->
+        reset_bucket("#{scope}:198.51.100.1", 60_000)
+        reset_bucket("#{scope}:198.51.100.2", 60_000)
+      end)
+
+      reset_bucket("#{scope}:198.51.100.1", 60_000)
+      reset_bucket("#{scope}:198.51.100.2", 60_000)
+
+      for _ <- 1..2 do
+        conn =
+          build_conn()
+          |> Map.put(:remote_ip, proxy)
+          |> put_req_header("x-forwarded-for", "198.51.100.1")
+          |> RateLimiter.rate_limit(opts)
+
+        refute conn.halted
+      end
+
+      blocked =
+        build_conn()
+        |> Map.put(:remote_ip, proxy)
+        |> put_req_header("x-forwarded-for", "198.51.100.1")
+        |> RateLimiter.rate_limit(opts)
+
+      assert blocked.halted
+
+      other_client =
+        build_conn()
+        |> Map.put(:remote_ip, proxy)
+        |> put_req_header("x-forwarded-for", "198.51.100.2")
+        |> RateLimiter.rate_limit(opts)
+
+      refute other_client.halted
+    end
+  end
+
+  defp reset_bucket(bucket_key, scale_ms) do
+    Authify.RateLimit.set(bucket_key, scale_ms, 0)
+  end
+
   describe "rate limiting (when disabled)" do
     test "allows unlimited requests when disabled", %{conn: _conn} do
       # Ensure rate limiting is disabled (default in tests)

@@ -16,6 +16,11 @@ defmodule AuthifyWeb.Plugs.RateLimiter do
   Rate limits are configured per-plug and can be customized via
   application config or environment variables.
 
+  Client IPs are resolved through `Authify.ClientIP`, which honors
+  `X-Forwarded-For` only when the immediate peer is listed in the
+  `:trusted_proxies` application config / `TRUSTED_PROXIES` environment
+  variable.
+
   ## Distributed Behavior
 
   The `:distributed` backend keeps Hammer's fixed-window counters in local ETS
@@ -209,21 +214,9 @@ defmodule AuthifyWeb.Plugs.RateLimiter do
   end
 
   defp get_client_id(conn) do
-    # Use the real client IP, accounting for proxies
-    case get_req_header(conn, "x-forwarded-for") do
-      [ip | _] ->
-        # Take the first IP from X-Forwarded-For
-        ip
-        |> String.split(",")
-        |> List.first()
-        |> String.trim()
-
-      [] ->
-        # Fall back to remote_ip
-        conn.remote_ip
-        |> :inet.ntoa()
-        |> to_string()
-    end
+    # Honor X-Forwarded-For only from configured trusted proxies; direct
+    # connections and untrusted peers use the peer address.
+    Authify.ClientIP.get_client_ip(conn)
   end
 
   defp get_user_id(conn) do

@@ -3,18 +3,16 @@ defmodule AuthifyWeb.Helpers.ConnHelpers do
   Helper functions for extracting information from Plug.Conn structs.
   """
 
+  alias Authify.ClientIP
+
   @doc """
   Extracts the client IP address from the connection.
 
-  Checks the X-Forwarded-For header first (for proxy/load balancer scenarios),
-  then falls back to the direct remote_ip.
+  `X-Forwarded-For` is honored only when the immediate peer is a configured
+  trusted proxy (see `Authify.ClientIP`); otherwise the direct `remote_ip` is
+  returned.
   """
-  def get_client_ip(conn) do
-    case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
-      [ip | _] -> ip
-      [] -> to_string(:inet_parse.ntoa(conn.remote_ip))
-    end
-  end
+  defdelegate get_client_ip(conn), to: ClientIP
 
   @doc """
   Extracts the user agent from the connection.

@@ -68,6 +68,7 @@ Non-sensitive configuration:
 - `PORT` - Application port (4000)
 - `POOL_SIZE` - Database connection pool size
 - `ENABLE_METRICS` - Enable Prometheus metrics
+- `TRUSTED_PROXIES` - Optional comma-separated IPs/CIDRs of reverse proxies allowed to set `X-Forwarded-For`. Defaults to RFC1918 private ranges plus loopback (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`) so internal ingresses work out of the box; narrow it to your ingress controller pod/node CIDR (or set it empty to ignore forwarding headers) for hardened deployments
 - `RELEASE_NAMESPACE` - Kubernetes namespace for clustering
 - `CLUSTER_SERVICE_NAME` - Headless service name for node discovery (default: `authify-internal`)
 
@@ -109,6 +110,7 @@ Two services are created:
 - Automatic TLS with cert-manager
 - Rate limiting configured
 - **Update domain** to your actual domain
+- Authify honors the ingress-supplied `X-Forwarded-For` only when the ingress controller's source IP is in `TRUSTED_PROXIES`. The default trusts RFC1918 private ranges plus loopback (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`) so the included ingress works out of the box; for hardened deployments, uncomment and narrow `TRUSTED_PROXIES` in `configmap.yaml` to your ingress controller pod/node CIDR (or set it empty to ignore `X-Forwarded-For`). See the GitHub wiki Security guide for client-IP hardening guidance.
 
 ### Horizontal Pod Autoscaler (`hpa.yaml`)
 - Scales 2-10 replicas

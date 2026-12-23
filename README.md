@@ -159,6 +159,39 @@ docker run --rm -p 4000:4000 -p 9568:9568 \
 
 This affects absolute URLs such as the OIDC discovery endpoints and the ID token `iss` claim.
 
+### Reverse proxies and client IPs
+
+Authify rate limits and audit logs use the client IP address. By default
+Authify trusts RFC1918 private ranges plus loopback (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`) as reverse proxies
+so internal deployments, Kubernetes ingresses, and same-host proxies such as
+nginx work out of the box. `X-Forwarded-For` is honored only when the immediate
+peer matches the trusted list, and the forwarded chain is parsed from right to
+left, skipping trusted proxies. Clients connecting from untrusted peers cannot
+spoof their address to evade login/MFA rate limits.
+
+For hardened deployments, narrow `TRUSTED_PROXIES` (comma-separated; IPv4 and
+IPv6 supported) to the exact proxy IPs/CIDRs, or set it to an empty value to
+ignore `X-Forwarded-For` entirely:
+
+```bash
+# Narrowed proxy range (for example a specific ingress pod CIDR)
+-e TRUSTED_PROXIES="10.42.0.0/16,::1/128"
+
+# Ignore forwarding headers entirely
+-e TRUSTED_PROXIES=""
+```
+
+You can also set the list in application config (`config :authify,
+:trusted_proxies, ["127.0.0.1", "10.0.0.0/8"]`); when `TRUSTED_PROXIES` is set it
+overrides that list. Only list proxies that connect directly to Authify; never
+list broad public ranges, and tighten the default RFC1918 ranges if untrusted
+workloads share the private network. See the
+**[Security Guide](https://github.com/authify/authify/wiki/Security)** for
+hardening steps. The Kubernetes ConfigMap leaves `TRUSTED_PROXIES` unset by
+default; when using the included ingress, consider narrowing it to your
+cluster's ingress controller pod/node CIDR (see `k8s/README.md`).
+
 > **Note:** Production marks the session cookie `Secure`, so it is only sent over HTTPS. If you run a production image over plain HTTP, sessions will not work unless you recompile with `config :authify, :session_secure, false` (see `config/prod.exs`).
 
 **For complete deployment options** including Docker Compose, Kubernetes manifests, scaling strategies, and operational best practices, see the **[Operations Guide](https://github.com/authify/authify/wiki/Operations)**.

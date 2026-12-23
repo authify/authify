@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.3] - 2026-12-23
+
+### Security
+
+- Rate limiting, audit logging, and MFA trusted-device IP capture now honor `X-Forwarded-For` only when the immediate peer matches a trusted proxy IP/CIDR (`TRUSTED_PROXIES` or `:trusted_proxies`), walking forwarded chains right-to-left and failing closed on malformed entries. Defaults to RFC1918 private ranges plus loopback so same-host nginx and internal ingresses work out of the box; narrow the list or disable forwarding headers for hardened deployments (see the Security wiki)
+- Hardened SAML request handling: enforce `sign_requests` for SSO AuthnRequests and SLO LogoutRequests, support HTTP-POST and HTTP-Redirect signatures bound to the processed request, implement Exclusive XML C14N with compliant namespace/attribute/PI/CR handling, bind verified assertions to the parsed element to prevent XSW, reject replayed AuthnRequests with a unique request-ID migration and constraint, bound payload/decompression sizes, escape generated SAML XML and local logout HTML, and surface malformed-XML and signing errors cleanly
+
 ## [0.30.2] - 2026-12-22
 
 ### Security
