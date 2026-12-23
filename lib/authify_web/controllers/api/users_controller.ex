@@ -75,6 +75,9 @@ defmodule AuthifyWeb.API.UsersController do
 
   Create a new user in the current organization.
   Requires users:write scope and an organization administrator caller.
+  Role and account status are not part of the create contract: the new user
+  joins with the default role and an active account. Use the role endpoint
+  and the `active` attribute of the update endpoint to change them.
   """
   def create(conn, %{"user" => user_params}) do
     with :ok <- ensure_scope(conn, "users:write"),
@@ -83,6 +86,7 @@ defmodule AuthifyWeb.API.UsersController do
 
       user_attrs =
         user_params
+        |> Map.drop(["role", "active"])
         |> normalize_api_email_params()
         |> Map.put("organization_id", organization.id)
 
@@ -128,7 +132,9 @@ defmodule AuthifyWeb.API.UsersController do
 
   Update a user's profile information.
   Requires users:write scope. Organization administrators may update any
-  user; other actors may only update their own profile.
+  user; other actors may only update their own profile. Account status
+  (`active`) may only be changed by organization administrators, through the
+  explicit enable/disable paths; nobody may disable their own account.
   """
   def update(conn, %{"id" => id, "user" => user_params}) do
     case ensure_scope(conn, "users:write") do
@@ -146,27 +152,11 @@ defmodule AuthifyWeb.API.UsersController do
             )
 
           user ->
-            if admin_actor?(conn) or user.id == Map.get(current_user, :id) do
-              normalized_params = normalize_api_email_params(user_params)
+            admin? = admin_actor?(conn)
+            self? = user.id == Map.get(current_user, :id)
 
-              case Accounts.update_user(user, normalized_params) do
-                {:ok, updated_user} ->
-                  AuditHelper.log_user_profile_update(conn, user, updated_user,
-                    extra_metadata: %{"source" => "api", "admin_update" => true}
-                  )
-
-                  render_api_response(conn, updated_user,
-                    resource_type: "user",
-                    exclude: [:password_hash, :password_reset_token]
-                  )
-
-                {:error, %Ecto.Changeset{} = changeset} ->
-                  AuditHelper.log_user_profile_failure(conn, user, changeset,
-                    extra_metadata: %{"source" => "api", "admin_update" => true}
-                  )
-
-                  render_validation_errors(conn, changeset)
-              end
+            if admin? or self? do
+              apply_user_update(conn, user, user_params, admin?, self?)
             else
               render_error_response(
                 conn,
@@ -194,6 +184,90 @@ defmodule AuthifyWeb.API.UsersController do
     else
       {:error, response} -> response
     end
+  end
+
+  # Profile fields go through the generic changeset, which refuses to cast
+  # privileged fields. `active` is split out and applied through the explicit
+  # enable/disable paths: only administrators may change account status, and
+  # nobody may disable their own account.
+  defp apply_user_update(conn, user, user_params, admin?, self?) do
+    {status_params, profile_params} = Map.split(user_params, ["active"])
+    status_params = if admin?, do: status_params, else: %{}
+
+    if Map.get(status_params, "active") in [false, "false"] and self? do
+      render_error_response(
+        conn,
+        :forbidden,
+        "invalid_operation",
+        "You cannot disable your own account"
+      )
+    else
+      case update_profile_fields(conn, user, profile_params) do
+        {:ok, updated_user} ->
+          apply_account_status(conn, updated_user, status_params)
+
+        {:error, response} ->
+          response
+      end
+    end
+  end
+
+  defp update_profile_fields(conn, user, profile_params) do
+    normalized_params = normalize_api_email_params(profile_params)
+
+    case Accounts.update_user(user, normalized_params) do
+      {:ok, updated_user} ->
+        AuditHelper.log_user_profile_update(conn, user, updated_user,
+          extra_metadata: %{"source" => "api", "admin_update" => true}
+        )
+
+        {:ok, updated_user}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        AuditHelper.log_user_profile_failure(conn, user, changeset,
+          extra_metadata: %{"source" => "api", "admin_update" => true}
+        )
+
+        {:error, render_validation_errors(conn, changeset)}
+    end
+  end
+
+  defp apply_account_status(conn, updated_user, %{"active" => active}) do
+    enable? = active in [true, "true"]
+
+    result =
+      if enable? do
+        Accounts.enable_user(updated_user)
+      else
+        Accounts.disable_user(updated_user)
+      end
+
+    case result do
+      {:ok, user_with_status} ->
+        AuditHelper.log_event_async(
+          conn,
+          if(enable?, do: :user_enabled, else: :user_disabled),
+          "user",
+          user_with_status.id,
+          "success",
+          %{"source" => "api", "admin_update" => true}
+        )
+
+        render_api_response(conn, user_with_status,
+          resource_type: "user",
+          exclude: [:password_hash, :password_reset_token]
+        )
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        render_validation_errors(conn, changeset)
+    end
+  end
+
+  defp apply_account_status(conn, updated_user, _status_params) do
+    render_api_response(conn, updated_user,
+      resource_type: "user",
+      exclude: [:password_hash, :password_reset_token]
+    )
   end
 
   @doc """

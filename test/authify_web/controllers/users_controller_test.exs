@@ -1263,5 +1263,35 @@ defmodule AuthifyWeb.UsersControllerTest do
 
       assert conn.status == 404
     end
+
+    test "user creation ignores a requested account status but honors the explicit role", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+
+      user_params = %{
+        "first_name" => "Status",
+        "last_name" => "Test",
+        "email" => "status-#{System.unique_integer([:positive])}@example.com",
+        "password" => "SecureP@ssw0rd!",
+        "password_confirmation" => "SecureP@ssw0rd!",
+        "role" => "admin",
+        "active" => false
+      }
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> post(~p"/#{organization.slug}/users", user: user_params)
+
+      assert %{id: id} = redirected_params(conn)
+
+      created_user = Accounts.get_user!(id)
+
+      # Account status is not a creation attribute; the explicit role is
+      assert created_user.active
+      assert created_user.role == "admin"
+    end
   end
 end

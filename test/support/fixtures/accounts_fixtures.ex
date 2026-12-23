@@ -112,6 +112,10 @@ defmodule Authify.AccountsFixtures do
       })
       |> Accounts.create_user_with_role(organization.id, role)
 
+    # Account status is not a creation attribute (the changeset refuses to
+    # cast it); apply it explicitly when the fixture asks for one.
+    user = maybe_disable_user(user, user_attrs)
+
     # Return user with organization and emails preloaded
     Accounts.get_user!(user.id)
   end
@@ -152,8 +156,23 @@ defmodule Authify.AccountsFixtures do
       })
       |> Accounts.create_user_with_role(organization.id, role)
 
+    # Account status is not a creation attribute; apply it explicitly when
+    # the fixture asks for one.
+    user = maybe_disable_user(user, user_attrs)
+
     # Return user with organization and emails preloaded
     Accounts.get_user!(user.id)
+  end
+
+  # Fixtures that ask for an inactive user get the status applied explicitly
+  # after creation, because account status is not a creation attribute.
+  defp maybe_disable_user(user, attrs) do
+    if Map.get(attrs, "active") == false do
+      {:ok, disabled_user} = Accounts.disable_user(user)
+      disabled_user
+    else
+      user
+    end
   end
 
   @doc """

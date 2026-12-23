@@ -94,11 +94,41 @@ defmodule Authify.Accounts do
 
   @doc """
   Updates an organization.
+
+  The global organization (`authify-global`) may be renamed but may not be
+  disabled or re-slugged: every global-administrator lookup and the tenant
+  organization switcher key on its slug and active status, so changing
+  either would lock administrators out of the instance.
   """
+  def update_organization(%Organization{slug: "authify-global"} = organization, attrs) do
+    organization
+    |> Organization.changeset(attrs)
+    |> validate_global_organization_immutability()
+    |> Repo.update()
+  end
+
   def update_organization(%Organization{} = organization, attrs) do
     organization
     |> Organization.changeset(attrs)
     |> Repo.update()
+  end
+
+  # The global organization anchors instance-wide lookups by slug and active
+  # status; both are immutable so no code path (the generic update included)
+  # can disable it or change its slug out from under the rest of the system.
+  defp validate_global_organization_immutability(changeset) do
+    new_slug = Ecto.Changeset.get_change(changeset, :slug)
+
+    cond do
+      Ecto.Changeset.get_change(changeset, :active) == false ->
+        Ecto.Changeset.add_error(changeset, :active, "cannot disable the global organization")
+
+      not is_nil(new_slug) and new_slug != changeset.data.slug ->
+        Ecto.Changeset.add_error(changeset, :slug, "cannot change the global organization's slug")
+
+      true ->
+        changeset
+    end
   end
 
   @doc """
@@ -267,9 +297,10 @@ defmodule Authify.Accounts do
   normally; invalid or duplicate values are rejected.
 
   This is a trusted creation path: `attrs` may carry the privileged creation
-  fields (`organization_id`, `role`, `active`). Callers building `attrs` from
-  request parameters must set those fields themselves (organization is forced
-  by the controller) and never forward them unvalidated.
+  fields (`organization_id`, `role`). Callers building `attrs` from request
+  parameters must set those fields themselves (organization is forced by the
+  controller) and never forward them unvalidated. Account status is not a
+  creation attribute; use `disable_user/1` after creation.
   """
   def create_user(attrs \\ %{}) do
     normalized_attrs =

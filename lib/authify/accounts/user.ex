@@ -120,14 +120,17 @@ defmodule Authify.Accounts.User do
 
   # Privileged fields that must never be mass-assigned through the generic
   # changeset: organization placement, role, account status, and the forced
-  # password-reset flag all change access or tenant boundaries. They are only
-  # set by the explicit, authorized paths below (`create_changeset/3`,
-  # `role_changeset/2`, and `Authify.Accounts.disable_user/1` and friends).
+  # password-reset flag all change access or tenant boundaries. Account
+  # status is set only by the explicit enable/disable paths; organization
+  # placement and role only by the trusted creation fields below and
+  # `role_changeset/2`.
 
   # Privileged fields trusted creation paths may set. Only code that has
-  # already decided the new user's organization, role, and status (invitations,
-  # organization setup, admin user creation, SCIM provisioning) may pass them.
-  @creation_fields [:organization_id, :role, :active]
+  # already decided the new user's organization and role (invitations,
+  # organization setup, admin user creation) may pass them. Account status
+  # (`active`) is deliberately not a creation attribute: SCIM provisioning
+  # applies it explicitly after creation.
+  @creation_fields [:organization_id, :role]
 
   @password_fields [:password, :password_confirmation]
 
@@ -165,9 +168,10 @@ defmodule Authify.Accounts.User do
   Changeset for trusted user creation paths.
 
   Builds on `registration_changeset/3` and additionally casts the privileged
-  creation fields (organization, role, active status). Callers must have
-  already established which organization and role the new user receives;
-  never pass raw request parameters to this changeset.
+  creation fields (organization and role). Callers must have already
+  established which organization and role the new user receives; never pass
+  raw request parameters to this changeset. Account status is not a creation
+  attribute — use `Authify.Accounts.disable_user/1` after creation.
   """
   def create_changeset(user, attrs) do
     create_changeset(user, attrs, Authify.PasswordPolicy.default_policy())

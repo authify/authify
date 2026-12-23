@@ -1160,5 +1160,123 @@ defmodule AuthifyWeb.API.UsersControllerTest do
 
       assert response["data"]["attributes"]["role"] == "admin"
     end
+
+    test "a global administrator acting through a tenant-organization PAT can manage users", %{
+      organization: organization
+    } do
+      global_org = Authify.Accounts.get_organization_by_slug("authify-global")
+      global_admin = user_fixture(organization: global_org, role: "admin")
+      target = user_fixture(organization: organization, role: "user")
+
+      # A switched global admin can mint a PAT for the org they are viewing
+      # (the web application allows this), and it carries management scopes.
+      {:ok, token} =
+        Authify.PersonalAccessTokens.create_personal_access_token(global_admin, organization, %{
+          "name" => "Global Admin Tenant Token",
+          "scopes" => ["users:read", "users:write"]
+        })
+
+      conn =
+        build_conn()
+        |> put_req_header("accept", "application/vnd.authify.v1+json")
+        |> put_req_header("content-type", "application/vnd.authify.v1+json")
+        |> put_req_header("authorization", "Bearer #{token.plaintext_token}")
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{target.id}/role", %{role: "admin"})
+        |> json_response(200)
+
+      assert response["data"]["attributes"]["role"] == "admin"
+    end
+
+    test "create ignores a requested role and account status", %{
+      conn: conn,
+      organization: organization
+    } do
+      response =
+        conn
+        |> post("/#{organization.slug}/api/users", %{
+          user: %{
+            "first_name" => "Plain",
+            "last_name" => "User",
+            "email" => "plain-#{System.unique_integer([:positive])}@example.com",
+            "password" => "SecureP@ssw0rd!",
+            "password_confirmation" => "SecureP@ssw0rd!",
+            "role" => "admin",
+            "active" => false
+          }
+        })
+        |> json_response(201)
+
+      attributes = response["data"]["attributes"]
+
+      # Role and account status are not part of the create contract
+      assert attributes["role"] == "user"
+      assert attributes["active"] == true
+    end
+
+    test "an admin can disable and re-enable a user through the update endpoint", %{
+      conn: conn,
+      regular_user: regular_user,
+      organization: organization
+    } do
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}", %{
+          user: %{"active" => false}
+        })
+        |> json_response(200)
+
+      assert response["data"]["attributes"]["active"] == false
+      refute Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}", %{
+          user: %{"active" => true}
+        })
+        |> json_response(200)
+
+      assert response["data"]["attributes"]["active"] == true
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
+    end
+
+    test "an admin cannot disable their own account through the update endpoint", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{admin_user.id}", %{
+          user: %{"active" => false}
+        })
+        |> json_response(403)
+
+      assert response["error"]["type"] == "invalid_operation"
+
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(admin_user.id)).active
+    end
+
+    test "a non-admin self-update cannot change account status", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}", %{
+          user: %{"first_name" => "Self", "active" => false}
+        })
+        |> json_response(200)
+
+      # The profile change applies; the status change is ignored
+      assert response["data"]["attributes"]["first_name"] == "Self"
+      assert response["data"]["attributes"]["active"] == true
+
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
+    end
   end
 end

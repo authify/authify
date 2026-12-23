@@ -140,4 +140,51 @@ defmodule AuthifyWeb.OrganizationsControllerTest do
       refute Authify.Repo.reload!(test_org).active
     end
   end
+
+  describe "global organization update guards" do
+    test "generic update cannot disable the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{active: false}
+        )
+
+      # The guard rejects the change instead of applying it
+      assert html_response(conn, 200) =~ "cannot disable the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
+    test "generic update cannot re-slug the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{slug: "hijacked-global"}
+        )
+
+      assert html_response(conn, 200) =~ "cannot change the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").id == global_org.id
+    end
+
+    test "generic update can still rename the global organization", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{name: "Authify Global Renamed"}
+        )
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations/#{global_org.id}"
+
+      updated_org = Authify.Accounts.get_organization_by_slug("authify-global")
+      assert updated_org.name == "Authify Global Renamed"
+      assert updated_org.active
+    end
+  end
 end

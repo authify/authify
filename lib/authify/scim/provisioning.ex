@@ -232,6 +232,11 @@ defmodule Authify.SCIM.Provisioning do
 
   ## SCIM create / update operations
 
+  # Privileged fields the SCIM attribute surface may set on create/update.
+  # The generic changesets refuse to cast them; SCIM provisioning is an
+  # explicit authorized path for `active` (RFC 7644), applied separately.
+  @scim_privileged_fields [:active]
+
   @doc """
   Creates a user via SCIM provisioning.
 
@@ -239,14 +244,17 @@ defmodule Authify.SCIM.Provisioning do
   Generates a random password if not provided.
 
   Trusted creation path: uses `User.create_changeset/3` so the organization
-  this function is given is applied. SCIM attributes never carry a role or
-  account status beyond `active`.
+  this function is given is applied. SCIM attributes never carry a role; the
+  RFC 7644 `active` attribute is applied explicitly after the changeset
+  because account status is not a generic creation attribute.
   """
   def create_user_scim(attrs, organization_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     policy = Authify.PasswordPolicy.resolve(organization_id)
     password = generate_random_password(policy)
+
+    {privileged_attrs, attrs} = Map.split(attrs, @scim_privileged_fields)
 
     attrs =
       attrs
@@ -264,6 +272,7 @@ defmodule Authify.SCIM.Provisioning do
       %User{}
       |> User.create_changeset(attrs, policy)
       |> User.apply_scim_timestamps(attrs)
+      |> apply_scim_privileged_changes(privileged_attrs)
       |> Repo.insert()
 
     case result do
@@ -276,11 +285,6 @@ defmodule Authify.SCIM.Provisioning do
     end
   end
 
-  # Privileged fields the SCIM attribute surface may set on update. The
-  # generic changeset refuses to cast them; SCIM provisioning is an explicit
-  # authorized path for `active` (RFC 7644 soft delete), applied separately.
-  @scim_privileged_update_fields [:active]
-
   @doc """
   Updates a user via SCIM provisioning.
 
@@ -289,7 +293,7 @@ defmodule Authify.SCIM.Provisioning do
   def update_user_scim(%User{} = user, attrs) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    {privileged_attrs, scalar_attrs} = Map.split(attrs, @scim_privileged_update_fields)
+    {privileged_attrs, scalar_attrs} = Map.split(attrs, @scim_privileged_fields)
 
     attrs = Map.put(scalar_attrs, :scim_updated_at, now)
 

@@ -170,6 +170,28 @@ defmodule Authify.Accounts.UserPrivilegedFieldsTest do
       assert user.active
     end
 
+    test "creation ignores a requested account status", %{organization: organization} do
+      # Account status is not a creation attribute; use disable_user/1 after
+      # creation.
+      assert {:ok, user} =
+               Accounts.create_user_with_role(
+                 %{
+                   "first_name" => "Created",
+                   "email" => "created-status@example.com",
+                   "active" => false,
+                   "password" => "SecureP@ssw0rd!",
+                   "password_confirmation" => "SecureP@ssw0rd!"
+                 },
+                 organization.id,
+                 "user"
+               )
+
+      assert user.active
+
+      assert {:ok, disabled} = Accounts.disable_user(user)
+      refute disabled.active
+    end
+
     test "force_password_reset/1 still sets the flag", %{user: user} do
       assert {:ok, updated} = Accounts.force_password_reset(user)
       assert updated.password_reset_required
