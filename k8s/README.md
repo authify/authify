@@ -74,7 +74,7 @@ Non-sensitive configuration:
 ### Secret (`secret.yaml`)
 Sensitive configuration:
 - `SECRET_KEY_BASE` - Phoenix secret (generate with `mix phx.gen.secret`)
-- `GUARDIAN_SECRET_KEY` - Optional dedicated JWT signing secret; falls back to `SECRET_KEY_BASE` when unset (production refuses to start without one of the two)
+- `GUARDIAN_SECRET_KEY` - Optional dedicated JWT signing secret; falls back to `SECRET_KEY_BASE` when unset (production refuses to start without one of the two, and rejects placeholder values)
 - `RELEASE_COOKIE` - Erlang distribution cookie
 - `DATABASE_URL` - MySQL connection string
 

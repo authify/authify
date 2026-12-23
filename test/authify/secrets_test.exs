@@ -1,7 +1,9 @@
 defmodule Authify.SecretsTest do
   # Mutates process-global environment variables, so this cannot run async
   # alongside other cases.
-  use ExUnit.Case, async: false
+  use Authify.DataCase, async: false
+
+  import Authify.AccountsFixtures
 
   alias Authify.Secrets
 
@@ -56,6 +58,44 @@ defmodule Authify.SecretsTest do
         Secrets.guardian_secret_key(:prod)
       end
     end
+
+    test "treats blank and whitespace-only values as unset" do
+      System.put_env("GUARDIAN_SECRET_KEY", "")
+      System.put_env("SECRET_KEY_BASE", "   ")
+
+      assert_raise RuntimeError, ~r/GUARDIAN_SECRET_KEY.*SECRET_KEY_BASE/s, fn ->
+        Secrets.guardian_secret_key(:prod)
+      end
+    end
+
+    test "skips a blank GUARDIAN_SECRET_KEY and uses SECRET_KEY_BASE" do
+      System.put_env("GUARDIAN_SECRET_KEY", "  ")
+      System.put_env("SECRET_KEY_BASE", "phoenix-secret")
+
+      assert Secrets.guardian_secret_key(:prod) == "phoenix-secret"
+    end
+
+    test "rejects well-known placeholder values" do
+      for placeholder <- [
+            @public_placeholder,
+            "CHANGE_ME_use_mix_phx_gen_secret",
+            "CHANGE_ME_IN_PRODUCTION_use_mix_phx_gen_secret_to_generate_a_secure_key"
+          ] do
+        System.put_env("GUARDIAN_SECRET_KEY", placeholder)
+        System.delete_env("SECRET_KEY_BASE")
+
+        assert_raise RuntimeError, ~r/placeholder/i, fn ->
+          Secrets.guardian_secret_key(:prod)
+        end
+
+        System.delete_env("GUARDIAN_SECRET_KEY")
+        System.put_env("SECRET_KEY_BASE", placeholder)
+
+        assert_raise RuntimeError, ~r/placeholder/i, fn ->
+          Secrets.guardian_secret_key(:prod)
+        end
+      end
+    end
   end
 
   describe "guardian_secret_key/1 in dev/test" do
@@ -75,6 +115,22 @@ defmodule Authify.SecretsTest do
       assert Secrets.guardian_secret_key(:test) == "phoenix-secret"
     end
 
+    test "treats blank values as unset and falls through" do
+      System.put_env("GUARDIAN_SECRET_KEY", "")
+      System.put_env("SECRET_KEY_BASE", "phoenix-secret")
+
+      assert Secrets.guardian_secret_key(:test) == "phoenix-secret"
+
+      System.put_env("GUARDIAN_SECRET_KEY", "   ")
+      System.put_env("SECRET_KEY_BASE", "")
+
+      key = Secrets.guardian_secret_key(:test)
+
+      assert is_binary(key)
+      assert key != ""
+      refute key == @public_placeholder
+    end
+
     test "boots with a local-only key when nothing is set" do
       System.delete_env("GUARDIAN_SECRET_KEY")
       System.delete_env("SECRET_KEY_BASE")
@@ -87,6 +143,17 @@ defmodule Authify.SecretsTest do
     end
   end
 
+  describe "guardian_secret_key/1 in other environments" do
+    test "fails closed like production instead of raising FunctionClauseError" do
+      System.delete_env("GUARDIAN_SECRET_KEY")
+      System.delete_env("SECRET_KEY_BASE")
+
+      assert_raise RuntimeError, ~r/GUARDIAN_SECRET_KEY.*SECRET_KEY_BASE/s, fn ->
+        Secrets.guardian_secret_key(:staging)
+      end
+    end
+  end
+
   describe "compile-time configuration" do
     test "does not configure a secret_key at compile time" do
       refute Keyword.has_key?(@compile_time_guardian_config, :secret_key)
@@ -94,20 +161,39 @@ defmodule Authify.SecretsTest do
     end
 
     test "config.exs no longer contains the public placeholder fallback" do
-      source = File.read!(Path.join(__DIR__, "../../config/config.exs"))
+      source = File.read!(Path.expand("../../config/config.exs", __DIR__))
 
       refute source =~ @public_placeholder
       refute source =~ "secret_key:"
     end
   end
 
-  describe "runtime configuration" do
-    test "the boot-time runtime config supplies the Guardian secret" do
+  describe "runtime configuration wiring" do
+    test "Guardian is configured with the secret resolved at boot" do
       secret_key = Application.get_env(:authify, Authify.Guardian, [])[:secret_key]
 
       assert is_binary(secret_key)
       assert secret_key != ""
       refute secret_key == @public_placeholder
+
+      # Guardian reads its configuration at call time; it must see exactly
+      # the value runtime.exs resolved, not some other hardcoded literal.
+      assert Authify.Guardian.config(:secret_key) == secret_key
+    end
+
+    test "Guardian actually signs tokens with the runtime-configured secret" do
+      user = user_fixture()
+
+      assert {:ok, token, _claims} = Authify.Guardian.encode_and_sign(user)
+
+      secret = Authify.Guardian.config(:secret_key)
+
+      # Independently re-verify the token signature with the resolved
+      # secret: this only passes if Guardian signed with that exact key.
+      assert {true, _jwt, _jws} = JOSE.JWT.verify(JOSE.JWK.from_oct(secret), token)
+
+      # A token verified against any other key must fail.
+      refute elem(JOSE.JWT.verify(JOSE.JWK.from_oct("some-other-secret"), token), 0)
     end
   end
 end
