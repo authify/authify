@@ -126,15 +126,20 @@ docker run --rm -p 4000:4000 -p 9568:9568 \
 ```
 
 `GUARDIAN_SECRET_KEY` signs and verifies Guardian JWTs. It falls back to
-`SECRET_KEY_BASE` when unset. Production refuses to start when neither is
-set, or when either resolves to a well-known placeholder value (such as
-`CHANGE_ME...`) — there is no default key. Note that `SECRET_KEY_BASE` is
-still required in production for the Phoenix endpoint itself, so set both
-to distinct generated secrets in practice. Rotating `GUARDIAN_SECRET_KEY`
-(or the `SECRET_KEY_BASE` it falls back to) invalidates all existing JWTs
-(sessions and API tokens), so users will need to sign in again; rotating
-`SECRET_KEY_BASE` alone while a dedicated `GUARDIAN_SECRET_KEY` is set only
-invalidates Phoenix sessions, not Guardian JWTs.
+`SECRET_KEY_BASE` when unset. There is no default key: production refuses
+to start when neither is set, or when either resolves to a well-known
+placeholder value (such as `CHANGE_ME...` or this repository's example
+manifest values) — `SECRET_KEY_BASE` gets the same check, because a public
+Phoenix secret would allow forging session cookies. Note that
+`SECRET_KEY_BASE` is still required in production for the Phoenix endpoint
+itself, so set both to distinct generated secrets in practice.
+
+Rotating `GUARDIAN_SECRET_KEY` (or the `SECRET_KEY_BASE` it falls back to)
+invalidates all existing JWTs (sessions and API tokens), so users will need
+to sign in again. Rotating `SECRET_KEY_BASE` alone while a dedicated
+`GUARDIAN_SECRET_KEY` is set invalidates Phoenix sessions and — because
+`ENCRYPTION_PASSWORD` falls back to `SECRET_KEY_BASE` when unset — also
+makes encrypted database fields undecryptable; Guardian JWTs stay valid.
 
 By default the externally advertised endpoint URL is `https://PHX_HOST` on port `443`. For plain HTTP deployments (CI or local development), override the advertised scheme and port:
 

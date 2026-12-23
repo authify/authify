@@ -91,8 +91,13 @@ defmodule Authify.SecretsTest do
             # The example value shipped (commented out) in docker-compose.yml
             # and k8s/secret.yaml for the optional GUARDIAN_SECRET_KEY entry.
             "use_mix_phx_gen_secret_to_generate_a_secure_key",
-            # Case variations must be caught too.
-            "change_me_use_mix_phx_gen_secret"
+            # Case and padding variations must be caught too, including the
+            # dev-only fallback key.
+            "change_me_use_mix_phx_gen_secret",
+            "USE_MIX_PHX_GEN_SECRET_TO_GENERATE_A_SECURE_KEY",
+            "YOUR-SECRET-KEY-HERE-PLEASE-CHANGE-IN-PRODUCTION",
+            "AUTHIFY-LOCAL-DEV-ONLY-GUARDIAN-KEY-NOT-FOR-PRODUCTION",
+            " use_mix_phx_gen_secret_to_generate_a_secure_key "
           ] do
         System.put_env("GUARDIAN_SECRET_KEY", placeholder)
         System.delete_env("SECRET_KEY_BASE")
@@ -163,6 +168,28 @@ defmodule Authify.SecretsTest do
 
       assert_raise RuntimeError, ~r/GUARDIAN_SECRET_KEY.*SECRET_KEY_BASE/s, fn ->
         Secrets.guardian_secret_key(:staging)
+      end
+    end
+  end
+
+  describe "reject_public_placeholder!/2" do
+    test "accepts real secrets and nil" do
+      assert Secrets.reject_public_placeholder!("a-real-generated-secret", "SECRET_KEY_BASE") ==
+               :ok
+
+      assert Secrets.reject_public_placeholder!(nil, "SECRET_KEY_BASE") == :ok
+    end
+
+    test "raises for well-known placeholders, naming the secret" do
+      for placeholder <- [
+            "CHANGE_ME_use_mix_phx_gen_secret",
+            "change_me_in_production",
+            @public_placeholder,
+            "USE_MIX_PHX_GEN_SECRET_TO_GENERATE_A_SECURE_KEY"
+          ] do
+        assert_raise RuntimeError, ~r/SECRET_KEY_BASE.*placeholder/s, fn ->
+          Secrets.reject_public_placeholder!(placeholder, "SECRET_KEY_BASE")
+        end
       end
     end
   end

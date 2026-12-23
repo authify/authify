@@ -122,6 +122,11 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  # A publicly known SECRET_KEY_BASE would let anyone forge session cookies
+  # (and it is the fallback for ENCRYPTION_PASSWORD), so production also
+  # refuses the placeholder values shipped in our example manifests.
+  Authify.Secrets.reject_public_placeholder!(secret_key_base, "SECRET_KEY_BASE")
+
   host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "4000")
 
