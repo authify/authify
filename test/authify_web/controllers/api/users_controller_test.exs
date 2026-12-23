@@ -1278,5 +1278,89 @@ defmodule AuthifyWeb.API.UsersControllerTest do
 
       assert Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
     end
+
+    test "a nil account status is a validation error, not a silent disable", %{
+      conn: conn,
+      regular_user: regular_user,
+      organization: organization
+    } do
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}", %{
+          user: %{"active" => nil}
+        })
+        |> json_response(422)
+
+      assert response["error"]["type"] == "validation_failed"
+
+      # The account was not disabled
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
+    end
+
+    test "a nil account status cannot bypass the self-disable check", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
+      # `nil` used to slip past the self-disable check and deactivate the
+      # account anyway; it must now be rejected outright.
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{admin_user.id}", %{
+          user: %{"active" => nil}
+        })
+        |> json_response(422)
+
+      assert response["error"]["type"] == "validation_failed"
+
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(admin_user.id)).active
+    end
+
+    test "a non-boolean account status is rejected", %{
+      conn: conn,
+      regular_user: regular_user,
+      organization: organization
+    } do
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}", %{
+          user: %{"active" => "maybe"}
+        })
+        |> json_response(422)
+
+      assert response["error"]["type"] == "validation_failed"
+
+      assert Authify.Repo.reload!(Authify.Accounts.get_user!(regular_user.id)).active
+    end
+
+    test "an admin cannot demote themselves through the role endpoint", %{
+      conn: conn,
+      admin_user: admin_user,
+      organization: organization
+    } do
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{admin_user.id}/role", %{role: "user"})
+        |> json_response(403)
+
+      assert response["error"]["type"] == "invalid_operation"
+
+      # The admin still holds their role
+      assert Authify.Accounts.get_user!(admin_user.id).role == "admin"
+    end
+
+    test "an admin can demote another administrator", %{
+      conn: conn,
+      organization: organization
+    } do
+      other_admin = user_fixture(organization: organization, role: "admin")
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{other_admin.id}/role", %{role: "user"})
+        |> json_response(200)
+
+      assert response["data"]["attributes"]["role"] == "user"
+    end
   end
 end

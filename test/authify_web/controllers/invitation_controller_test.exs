@@ -378,6 +378,29 @@ defmodule AuthifyWeb.InvitationControllerTest do
       assert Accounts.get_user_by_email_and_organization(invitation.email, organization.id)
     end
 
+    test "ignores a requested account status in the user parameters", %{conn: conn} do
+      # Account status is not part of the creation surface; a request-driven
+      # create must not be able to mint a pre-disabled account.
+      organization = organization_fixture()
+      admin = admin_user_fixture(organization)
+      invitation = invitation_for_organization_fixture(organization, admin)
+
+      user_params = %{
+        "first_name" => "Status",
+        "last_name" => "Probe",
+        "password" => "SecureP@ssw0rd!",
+        "password_confirmation" => "SecureP@ssw0rd!",
+        "active" => false
+      }
+
+      conn = post(conn, ~p"/invite/#{invitation.token}/accept", user: user_params)
+
+      assert redirected_to(conn) == ~p"/login?org_slug=#{organization.slug}"
+
+      user = Accounts.get_user_by_email_and_organization(invitation.email, organization.id)
+      assert user.active
+    end
+
     @tag :capture_log
     test "renders errors when user data is invalid", %{conn: conn} do
       organization = organization_fixture()

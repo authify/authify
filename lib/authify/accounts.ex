@@ -116,11 +116,14 @@ defmodule Authify.Accounts do
   # The global organization anchors instance-wide lookups by slug and active
   # status; both are immutable so no code path (the generic update included)
   # can disable it or change its slug out from under the rest of the system.
+  # Any status change other than an explicit enable is rejected — a nil or
+  # other non-true value would deactivate the organization just the same.
   defp validate_global_organization_immutability(changeset) do
     new_slug = Ecto.Changeset.get_change(changeset, :slug)
+    active_change = Ecto.Changeset.get_change(changeset, :active)
 
     cond do
-      Ecto.Changeset.get_change(changeset, :active) == false ->
+      Map.has_key?(changeset.changes, :active) and active_change != true ->
         Ecto.Changeset.add_error(changeset, :active, "cannot disable the global organization")
 
       not is_nil(new_slug) and new_slug != changeset.data.slug ->

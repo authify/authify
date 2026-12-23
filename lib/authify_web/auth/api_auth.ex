@@ -97,7 +97,7 @@ defmodule AuthifyWeb.Auth.APIAuth do
         user = Guardian.Plug.current_resource(conn)
         organization = url_organization
 
-        if user && organization && user.organization_id == organization.id do
+        if user && organization && session_organization_allowed?(user, organization) do
           # Session authentication grants every management API, PAT, and SCIM scope.
           all_scopes = default_api_scopes()
 
@@ -110,6 +110,14 @@ defmodule AuthifyWeb.Auth.APIAuth do
       true ->
         {:error, "No authentication provided"}
     end
+  end
+
+  # A session is valid for the user's own organization and — mirroring the web
+  # application's organization switching — for any organization when the user
+  # is a global administrator. `Guardian.Plug.current_resource/1` loads the
+  # user with the organization preloaded, which `User.global_admin?/1` needs.
+  defp session_organization_allowed?(user, organization) do
+    user.organization_id == organization.id or Authify.Accounts.User.global_admin?(user)
   end
 
   defp get_bearer_token(conn) do

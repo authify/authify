@@ -157,6 +157,23 @@ defmodule AuthifyWeb.OrganizationsControllerTest do
       assert Authify.Accounts.get_organization_by_slug("authify-global").active
     end
 
+    test "generic update cannot disable the global organization with a nil status", %{
+      conn: conn,
+      global_org: global_org
+    } do
+      # A nil status casts successfully and would deactivate the organization
+      # unless the guard rejects any status change that is not an explicit
+      # enable.
+      conn =
+        patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}",
+          organization: %{active: nil}
+        )
+
+      assert html_response(conn, 200) =~ "cannot disable the global organization"
+
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
     test "generic update cannot re-slug the global organization", %{
       conn: conn,
       global_org: global_org

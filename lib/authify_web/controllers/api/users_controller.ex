@@ -188,27 +188,54 @@ defmodule AuthifyWeb.API.UsersController do
 
   # Profile fields go through the generic changeset, which refuses to cast
   # privileged fields. `active` is split out and applied through the explicit
-  # enable/disable paths: only administrators may change account status, and
-  # nobody may disable their own account.
+  # enable/disable paths: only administrators may change account status, it
+  # must be a strict boolean (anything else is a validation error rather than
+  # a silent disable), and nobody may disable their own account.
   defp apply_user_update(conn, user, user_params, admin?, self?) do
     {status_params, profile_params} = Map.split(user_params, ["active"])
+
+    # Non-administrators may not change account status; the attribute is
+    # ignored like the other privileged fields.
     status_params = if admin?, do: status_params, else: %{}
 
-    if Map.get(status_params, "active") in [false, "false"] and self? do
-      render_error_response(
-        conn,
-        :forbidden,
-        "invalid_operation",
-        "You cannot disable your own account"
-      )
-    else
-      case update_profile_fields(conn, user, profile_params) do
-        {:ok, updated_user} ->
-          apply_account_status(conn, updated_user, status_params)
+    valid_statuses = [true, false, "true", "false"]
 
-        {:error, response} ->
-          response
-      end
+    cond do
+      status_params == %{} ->
+        finish_profile_update(conn, user, profile_params, nil)
+
+      Map.has_key?(status_params, "active") and status_params["active"] in valid_statuses ->
+        enable? = status_params["active"] in [true, "true"]
+
+        if not enable? and self? do
+          render_error_response(
+            conn,
+            :forbidden,
+            "invalid_operation",
+            "You cannot disable your own account"
+          )
+        else
+          finish_profile_update(conn, user, profile_params, enable?)
+        end
+
+      Map.has_key?(status_params, "active") ->
+        render_error_response(
+          conn,
+          :unprocessable_entity,
+          "validation_failed",
+          "The request data failed validation",
+          %{"active" => ["is invalid"]}
+        )
+    end
+  end
+
+  defp finish_profile_update(conn, user, profile_params, enable?) do
+    case update_profile_fields(conn, user, profile_params) do
+      {:ok, updated_user} ->
+        apply_account_status(conn, updated_user, enable?)
+
+      {:error, response} ->
+        response
     end
   end
 
@@ -232,9 +259,14 @@ defmodule AuthifyWeb.API.UsersController do
     end
   end
 
-  defp apply_account_status(conn, updated_user, %{"active" => active}) do
-    enable? = active in [true, "true"]
+  defp apply_account_status(conn, updated_user, nil) do
+    render_api_response(conn, updated_user,
+      resource_type: "user",
+      exclude: [:password_hash, :password_reset_token]
+    )
+  end
 
+  defp apply_account_status(conn, updated_user, enable?) do
     result =
       if enable? do
         Accounts.enable_user(updated_user)
@@ -261,13 +293,6 @@ defmodule AuthifyWeb.API.UsersController do
       {:error, %Ecto.Changeset{} = changeset} ->
         render_validation_errors(conn, changeset)
     end
-  end
-
-  defp apply_account_status(conn, updated_user, _status_params) do
-    render_api_response(conn, updated_user,
-      resource_type: "user",
-      exclude: [:password_hash, :password_reset_token]
-    )
   end
 
   @doc """
@@ -344,31 +369,43 @@ defmodule AuthifyWeb.API.UsersController do
           )
 
         user ->
-          if role in ["user", "admin"] do
-            old_role = user.role
+          cond do
+            # Mirror the web application: an administrator may not strip
+            # their own admin privileges.
+            self_demotion?(conn, organization, user, role) ->
+              render_error_response(
+                conn,
+                :forbidden,
+                "invalid_operation",
+                "You cannot demote yourself from admin privileges"
+              )
 
-            case Accounts.update_user_role(user, role) do
-              {:ok, updated_user} ->
-                AuditHelper.log_role_assigned(conn, updated_user, old_role, role,
-                  extra_metadata: %{"source" => "api"}
-                )
+            role in ["user", "admin"] ->
+              old_role = user.role
 
-                render_api_response(conn, updated_user,
-                  resource_type: "user",
-                  exclude: [:password_hash, :password_reset_token]
-                )
+              case Accounts.update_user_role(user, role) do
+                {:ok, updated_user} ->
+                  AuditHelper.log_role_assigned(conn, updated_user, old_role, role,
+                    extra_metadata: %{"source" => "api"}
+                  )
 
-              {:error, changeset} ->
-                render_validation_errors(conn, changeset)
-            end
-          else
-            render_error_response(
-              conn,
-              :unprocessable_entity,
-              "validation_failed",
-              "Invalid role specified",
-              %{"role" => ["must be either 'user' or 'admin'"]}
-            )
+                  render_api_response(conn, updated_user,
+                    resource_type: "user",
+                    exclude: [:password_hash, :password_reset_token]
+                  )
+
+                {:error, changeset} ->
+                  render_validation_errors(conn, changeset)
+              end
+
+            true ->
+              render_error_response(
+                conn,
+                :unprocessable_entity,
+                "validation_failed",
+                "Invalid role specified",
+                %{"role" => ["must be either 'user' or 'admin'"]}
+              )
           end
       end
     else
@@ -389,6 +426,17 @@ defmodule AuthifyWeb.API.UsersController do
     else
       {:error, response} -> response
     end
+  end
+
+  # An administrator may not strip their own admin privileges: the guard keeps
+  # the last administrator of an organization from locking themselves out.
+  # Application credentials have no user identity, so the guard never fires
+  # for them.
+  defp self_demotion?(conn, organization, target_user, new_role) do
+    target_user.id == Map.get(conn.assigns[:current_user], :id) and
+      target_user.organization_id == organization.id and
+      target_user.role == "admin" and
+      new_role == "user"
   end
 
   @doc """
