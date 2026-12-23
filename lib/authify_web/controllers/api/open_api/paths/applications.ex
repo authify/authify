@@ -154,8 +154,8 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Applications do
           "Update an OAuth application's configuration. Requires an organization " <>
             "administrator actor in addition to the scope (see create).",
         security: [
-          %{"OAuth2" => ["applications:read"]},
-          %{"OAuth2" => ["management_app:read"]},
+          %{"OAuth2" => ["applications:write"]},
+          %{"OAuth2" => ["management_app:write"]},
           %{"BearerAuth" => []},
           %{"SessionAuth" => []}
         ],

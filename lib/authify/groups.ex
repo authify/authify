@@ -108,8 +108,18 @@ defmodule Authify.Groups do
 
   @doc """
   Updates a group.
+
+  Organization placement is immutable after creation: a group belongs to the
+  organization it was created in. Any `organization_id` in the update
+  attributes is stripped so a request cannot move a group across
+  organizations.
   """
   def update_group(%Group{} = group, attrs) do
+    attrs =
+      attrs
+      |> Map.delete("organization_id")
+      |> Map.delete(:organization_id)
+
     group
     |> Group.changeset(attrs)
     |> Group.apply_scim_timestamps(attrs)

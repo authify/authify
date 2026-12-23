@@ -93,6 +93,21 @@ defmodule Authify.SAMLTest do
       assert updated_sp.entity_id == "https://updated-sp.example.com"
     end
 
+    test "update_service_provider/2 does not allow moving the service provider across organizations" do
+      sp = service_provider_fixture()
+      other_org = organization_fixture()
+
+      assert {:ok, %ServiceProvider{} = updated_sp} =
+               SAML.update_service_provider(sp, %{
+                 name: "Updated SP",
+                 organization_id: other_org.id
+               })
+
+      # The name update applies, but organization placement is immutable
+      assert updated_sp.name == "Updated SP"
+      assert updated_sp.organization_id == sp.organization_id
+    end
+
     test "delete_service_provider/1 deletes the service provider" do
       sp = service_provider_fixture()
       assert {:ok, %ServiceProvider{}} = SAML.delete_service_provider(sp)

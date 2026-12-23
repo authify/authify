@@ -146,38 +146,20 @@ defmodule AuthifyWeb.API.ApplicationsController do
         app_type = application_params["application_type"] || "oauth2_app"
 
         if can_access_application_type?(scopes, app_type, :write) do
-          attrs = Map.put(application_params, "organization_id", organization.id)
+          case ensure_application_scope_entitlement(conn, application_params) do
+            :ok ->
+              attrs = Map.put(application_params, "organization_id", organization.id)
 
-          case OAuth.create_application(attrs) do
-            {:ok, application} ->
-              # Log audit event
-              AuditHelper.log_event_async(
-                conn,
-                :oauth_client_created,
-                "oauth_application",
-                application.id,
-                "success",
-                %{
-                  application_type: application.application_type,
-                  grant_types: application.grant_types,
-                  name: application.name
-                }
-              )
+              case OAuth.create_application(attrs) do
+                {:ok, application} ->
+                  handle_application_created(conn, application)
 
-              # Include client_secret in creation response only
-              application_with_secret =
-                application
-                |> Map.from_struct()
-                |> Map.put(:client_secret_display, application.client_secret)
-                |> Map.put(:__struct__, Authify.OAuth.Application)
+                {:error, changeset} ->
+                  render_validation_errors(conn, changeset)
+              end
 
-              render_api_response(conn, application_with_secret,
-                resource_type: "application",
-                status: :created
-              )
-
-            {:error, changeset} ->
-              render_validation_errors(conn, changeset)
+            {:error, response} ->
+              response
           end
         else
           render_error_response(
@@ -227,29 +209,35 @@ defmodule AuthifyWeb.API.ApplicationsController do
           application = OAuth.get_application!(id, organization)
 
           if can_access_application_type?(scopes, application.application_type, :write) do
-            case OAuth.update_application(application, application_params) do
-              {:ok, updated_application} ->
-                # Log audit event
-                AuditHelper.log_event_async(
-                  conn,
-                  :oauth_client_updated,
-                  "oauth_application",
-                  updated_application.id,
-                  "success",
-                  %{
-                    application_type: updated_application.application_type,
-                    name: updated_application.name,
-                    changes: Map.keys(application_params)
-                  }
-                )
+            case ensure_application_scope_entitlement(conn, application_params) do
+              :ok ->
+                case OAuth.update_application(application, application_params) do
+                  {:ok, updated_application} ->
+                    # Log audit event
+                    AuditHelper.log_event_async(
+                      conn,
+                      :oauth_client_updated,
+                      "oauth_application",
+                      updated_application.id,
+                      "success",
+                      %{
+                        application_type: updated_application.application_type,
+                        name: updated_application.name,
+                        changes: Map.keys(application_params)
+                      }
+                    )
 
-                render_api_response(conn, updated_application,
-                  resource_type: "application",
-                  exclude: [:client_secret]
-                )
+                    render_api_response(conn, updated_application,
+                      resource_type: "application",
+                      exclude: [:client_secret]
+                    )
 
-              {:error, changeset} ->
-                render_validation_errors(conn, changeset)
+                  {:error, changeset} ->
+                    render_validation_errors(conn, changeset)
+                end
+
+              {:error, response} ->
+                response
             end
           else
             render_error_response(
@@ -450,5 +438,87 @@ defmodule AuthifyWeb.API.ApplicationsController do
       true ->
         :ok
     end
+  end
+
+  # The scopes assigned to an application must be within the caller's
+  # entitlements: a narrow-scoped PAT or service-account credential must not
+  # be able to mint or re-scope an application with management scopes it does
+  # not hold itself. This is the application-side analogue of the PAT
+  # scope-subset rule; full-authority session/JWT callers hold every API
+  # scope, so the check passes for them naturally. Only management and SCIM
+  # scopes are verified — those are the scopes that grant management
+  # capabilities. Standard OAuth scopes (openid, profile, email, ...) and
+  # org-defined custom scopes are not management capabilities and are left to
+  # the changeset's validation.
+  defp ensure_application_scope_entitlement(conn, application_params) do
+    assigned = parse_assigned_scopes(application_params)
+
+    privileged = Authify.Scopes.management_api_scopes() ++ Authify.Scopes.scim_scopes()
+    provided = conn.assigns[:current_scopes] || []
+
+    unauthorized =
+      assigned
+      |> Enum.filter(&(&1 in privileged))
+      |> Enum.reject(&scope_covered_by?(&1, provided))
+
+    case unauthorized do
+      [] ->
+        :ok
+
+      scopes ->
+        {:error,
+         render_error_response(
+           conn,
+           :forbidden,
+           "insufficient_scope",
+           "A credential cannot assign an application scopes it does not hold",
+           %{requested: scopes, provided: provided}
+         )}
+    end
+  end
+
+  # Scopes may be a space-separated string (API) or a list (form).
+  defp parse_assigned_scopes(application_params) do
+    case application_params["scopes"] do
+      scopes when is_list(scopes) -> Enum.reject(scopes, &(&1 == ""))
+      scopes when is_binary(scopes) -> scopes |> String.split(" ") |> Enum.reject(&(&1 == ""))
+      _ -> []
+    end
+  end
+
+  # A scope is covered when the caller holds it exactly, or holds the
+  # matching :write scope (write implies read).
+  defp scope_covered_by?(requested_scope, provided_scopes) do
+    requested_scope in provided_scopes or
+      (String.ends_with?(requested_scope, ":read") and
+         String.replace_suffix(requested_scope, ":read", ":write") in provided_scopes)
+  end
+
+  # Log the creation audit event and render the created application. The
+  # client secret is included in the creation response only.
+  defp handle_application_created(conn, application) do
+    AuditHelper.log_event_async(
+      conn,
+      :oauth_client_created,
+      "oauth_application",
+      application.id,
+      "success",
+      %{
+        application_type: application.application_type,
+        grant_types: application.grant_types,
+        name: application.name
+      }
+    )
+
+    application_with_secret =
+      application
+      |> Map.from_struct()
+      |> Map.put(:client_secret_display, application.client_secret)
+      |> Map.put(:__struct__, Authify.OAuth.Application)
+
+    render_api_response(conn, application_with_secret,
+      resource_type: "application",
+      status: :created
+    )
   end
 end

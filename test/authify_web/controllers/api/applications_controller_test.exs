@@ -593,11 +593,15 @@ defmodule AuthifyWeb.API.ApplicationsControllerTest do
       conn: conn,
       organization: organization
     } do
-      # Legitimate flow: administrators can still mint service-account
-      # applications with management scopes.
+      # Legitimate flow: an administrator holding the assigned scope can mint
+      # a service-account application with that management scope.
       conn =
         conn
-        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+        |> assign(:current_scopes, [
+          "management_app:read",
+          "management_app:write",
+          "users:write"
+        ])
 
       application_attrs = %{
         "application" => %{
@@ -614,6 +618,88 @@ defmodule AuthifyWeb.API.ApplicationsControllerTest do
                |> json_response(201)
 
       assert attributes["application_type"] == "management_api_app"
+    end
+
+    test "rejects a narrow-scoped administrator minting an app with broader scopes", %{
+      conn: conn,
+      organization: organization
+    } do
+      # A narrow-scoped admin credential must not mint an admin-capable app
+      # with a management scope it does not hold.
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Escalation App",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write certificates:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+
+      # No application was created
+      {apps, _total} =
+        OAuth.list_all_applications(organization, ["management_api_app"], page: 1, per_page: 25)
+
+      assert apps == []
+    end
+
+    test "allows standard OAuth scopes the caller does not hold", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Standard OAuth scopes (openid/profile/email) are not management
+      # capabilities, so creating an oauth2_app with them does not require the
+      # caller to hold them.
+      application_attrs = %{
+        "application" => %{
+          "name" => "OAuth App",
+          "redirect_uris" => "https://example.com/callback",
+          "scopes" => "openid email"
+        }
+      }
+
+      assert %{"data" => %{"attributes" => _attributes}} =
+               conn
+               |> post("/#{organization.slug}/api/applications", application_attrs)
+               |> json_response(201)
+    end
+
+    test "rejects a service-account credential minting an app with broader scopes", %{
+      conn: conn,
+      organization: organization
+    } do
+      # A narrow service-account credential must not mint an admin-capable
+      # application with a management scope it does not hold.
+      conn =
+        conn
+        |> assign(:actor_type, :application)
+        |> assign(:current_scopes, ["management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Service Escalation",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
     end
 
     test "rejects a non-administrator updating an application", %{

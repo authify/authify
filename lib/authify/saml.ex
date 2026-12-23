@@ -125,8 +125,18 @@ defmodule Authify.SAML do
 
   @doc """
   Updates a service provider.
+
+  Organization placement is immutable after creation: a service provider
+  belongs to the organization it was created in. Any `organization_id` in the
+  update attributes is stripped so a request cannot move a service provider
+  across organizations.
   """
   def update_service_provider(%ServiceProvider{} = service_provider, attrs) do
+    attrs =
+      attrs
+      |> Map.delete("organization_id")
+      |> Map.delete(:organization_id)
+
     service_provider
     |> ServiceProvider.changeset(attrs)
     |> Repo.update()
