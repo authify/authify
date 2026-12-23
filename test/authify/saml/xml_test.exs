@@ -112,6 +112,15 @@ defmodule Authify.SAML.XMLTest do
     end
   end
 
+  describe "malformed XML handling" do
+    test "parse_saml_request returns a structured error instead of exiting" do
+      malformed = Base.encode64("<root><unclosed>  " <> String.duplicate(" ", 200))
+
+      assert {:error, reason} = SAML.parse_saml_request(malformed)
+      assert is_binary(reason)
+    end
+  end
+
   defp parse_xml(xml) do
     {:ok, SweetXml.parse(xml)}
   rescue

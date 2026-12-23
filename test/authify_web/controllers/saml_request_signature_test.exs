@@ -2,6 +2,7 @@ defmodule AuthifyWeb.SAMLRequestSignatureTest do
   use AuthifyWeb.ConnCase, async: true
 
   import Authify.AccountsFixtures
+  import Authify.SAMLFixtures
 
   alias Authify.SAML
   alias Authify.SAML.XMLSignature
@@ -135,6 +136,166 @@ defmodule AuthifyWeb.SAMLRequestSignatureTest do
         |> get(~p"/#{organization.slug}/saml/sso", %{"SAMLRequest" => encoded_request})
 
       assert response(conn, 400) =~ "no certificate configured"
+    end
+
+    test "accepts a signed HTTP-Redirect AuthnRequest and RelayState", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      {:ok, redirect} =
+        SAMLServiceProvider.build_redirect_authn_request(sp, relay_state: "redirect-state")
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/sso"}?#{redirect.query}")
+
+      assert redirected_to(conn) =~ "/#{organization.slug}/saml/continue/"
+    end
+
+    test "rejects a tampered HTTP-Redirect AuthnRequest or RelayState", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      {:ok, redirect} =
+        SAMLServiceProvider.build_redirect_authn_request(sp, relay_state: "redirect-state")
+
+      tampered_query =
+        String.replace(redirect.query, "RelayState=redirect-state", "RelayState=tampered")
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/sso"}?#{tampered_query}")
+
+      assert response(conn, 400) =~ "Invalid SAML request signature"
+    end
+
+    test "rejects an unsigned deflated HTTP-Redirect AuthnRequest when signatures are required",
+         %{
+           organization: organization,
+           user: user,
+           sp: sp
+         } do
+      {:ok, redirect} = SAMLServiceProvider.build_redirect_authn_request(sp, sign: false)
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/sso"}?#{redirect.query}")
+
+      assert response(conn, 400) =~ "Invalid SAML request signature"
+    end
+
+    test "accepts an unsigned deflated HTTP-Redirect AuthnRequest when signatures are not required",
+         %{
+           organization: organization,
+           user: user,
+           sp: sp
+         } do
+      {:ok, _sp_record} = SAML.update_service_provider(sp.sp_record, %{sign_requests: false})
+      {:ok, redirect} = SAMLServiceProvider.build_redirect_authn_request(sp, sign: false)
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/sso"}?#{redirect.query}")
+
+      assert redirected_to(conn) =~ "/#{organization.slug}/saml/continue/"
+    end
+
+    test "rejects a replayed signed AuthnRequest", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      {:ok, {encoded_request, _request_id}} = SAMLServiceProvider.build_authn_request(sp)
+
+      first =
+        build_conn()
+        |> log_in_user(user)
+        |> get(~p"/#{organization.slug}/saml/sso", %{"SAMLRequest" => encoded_request})
+
+      assert redirected_to(first) =~ "/#{organization.slug}/saml/continue/"
+
+      second =
+        build_conn()
+        |> log_in_user(user)
+        |> get(~p"/#{organization.slug}/saml/sso", %{"SAMLRequest" => encoded_request})
+
+      assert response(second, 400) =~ "request has already been used"
+    end
+
+    test "rejects an unsigned LogoutRequest when sign_requests is required", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      session = saml_session_fixture(%{user: user, service_provider: sp.sp_record})
+
+      unsigned_logout =
+        """
+        <saml2p:LogoutRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+                              xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+                              ID="_unsigned_logout"
+                              IssueInstant="2026-01-01T00:00:00Z"
+                              Version="2.0">
+          <saml2:Issuer>#{sp.entity_id}</saml2:Issuer>
+          <saml2:NameID>subject</saml2:NameID>
+          <saml2p:SessionIndex>#{session.session_id}</saml2p:SessionIndex>
+        </saml2p:LogoutRequest>
+        """
+        |> Base.encode64()
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get(~p"/#{organization.slug}/saml/slo", %{"SAMLRequest" => unsigned_logout})
+
+      assert response(conn, 400) =~ "Invalid SAML request signature"
+
+      refreshed = SAML.get_session(session.session_id)
+      assert DateTime.compare(refreshed.expires_at, DateTime.utc_now()) == :gt
+    end
+
+    test "accepts a signed HTTP-Redirect LogoutRequest", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      session = saml_session_fixture(%{user: user, service_provider: sp.sp_record})
+
+      {:ok, redirect} =
+        SAMLServiceProvider.build_redirect_logout_request(sp, session.session_id)
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get("#{~p"/#{organization.slug}/saml/slo"}?#{redirect.query}")
+
+      assert response(conn, 200) =~ "SAML Logout Response"
+
+      refreshed = SAML.get_session(session.session_id)
+      assert DateTime.compare(refreshed.expires_at, DateTime.utc_now()) in [:lt, :eq]
+    end
+
+    test "handles malformed XML requests without crashing", %{
+      organization: organization,
+      user: user,
+      sp: sp
+    } do
+      malformed = Base.encode64("<root><unclosed>  " <> String.duplicate(" ", 200))
+
+      conn =
+        build_conn()
+        |> log_in_user(user)
+        |> get(~p"/#{organization.slug}/saml/sso", %{"SAMLRequest" => malformed})
+
+      assert response(conn, 400) =~ "Invalid SAML request"
+
+      _ = sp
     end
 
     test "accepts an unsigned AuthnRequest when sign_requests is not required", %{

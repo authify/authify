@@ -169,6 +169,68 @@ defmodule AuthifyTest.SAMLServiceProviderTest do
       assert is_map(assertion.attributes)
     end
 
+    test "validates the signed assertion rather than an unsigned sibling (XSW)", %{
+      sp: sp,
+      org: org,
+      request_id: request_id,
+      now: now,
+      expires: expires
+    } do
+      {:ok, _certificate} =
+        Authify.Certificates.generate_saml_signing_certificate(org, %{
+          "name" => "XSW Signing Certificate",
+          "is_active" => true
+        })
+
+      response = build_test_response_xml(sp, org, request_id, now, expires)
+
+      [_, original_assertion] =
+        Regex.run(~r/(<saml2:Assertion[\s\S]*?<\/saml2:Assertion>)/, response)
+
+      signed_assertion_source =
+        String.replace(
+          original_assertion,
+          "<saml2:Assertion ",
+          "<saml2:Assertion xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\" ",
+          global: false
+        )
+
+      {:ok, signed_assertion} =
+        Authify.SAML.XMLSignature.sign_xml(
+          signed_assertion_source,
+          Authify.Certificates.get_active_saml_signing_certificate(org),
+          reference_uri: "#_assert_test",
+          insertion_point: :after_issuer
+        )
+
+      attacker_assertion =
+        original_assertion
+        |> String.replace(~s(ID="_assert_test"), ~s(ID="_attacker_assert"))
+        |> String.replace("test-subject-id", "attacker-subject")
+
+      combined_response =
+        String.replace(
+          response,
+          original_assertion,
+          attacker_assertion <> "\n" <> signed_assertion
+        )
+
+      assert {:ok, assertion} =
+               SAMLServiceProvider.validate_response(sp, combined_response, org,
+                 in_response_to: request_id
+               )
+
+      assert assertion.name_id == "test-subject-id"
+      assert assertion.in_response_to == request_id
+
+      tampered_response = String.replace(combined_response, "test-subject-id", "tampered-subject")
+
+      assert {:error, {:signature_error, "digest_mismatch"}} =
+               SAMLServiceProvider.validate_response(sp, tampered_response, org,
+                 in_response_to: request_id
+               )
+    end
+
     test "rejects an expired assertion", %{sp: sp, org: org, request_id: request_id, now: now} do
       conn = build_conn()
       past = DateTime.add(now, -600, :second)

@@ -8,7 +8,7 @@ defmodule Authify.SAML.XMLSignatureTest do
   import Authify.AccountsFixtures
 
   describe "XML canonicalization" do
-    test "canonicalizes simple XML" do
+    test "canonicalizes simple XML while preserving whitespace" do
       xml = """
       <root attr2="value2" attr1="value1">
         <child>content</child>
@@ -17,10 +17,8 @@ defmodule Authify.SAML.XMLSignatureTest do
 
       canonical = XMLSignature.canonicalize_xml(xml)
 
-      # Should sort attributes and normalize whitespace
-      assert canonical =~ ~r/attr1="value1" attr2="value2"/
-      # No multiple spaces
-      refute canonical =~ ~r/\s\s+/
+      assert canonical ==
+               "<root attr1=\"value1\" attr2=\"value2\">\n  <child>content</child>\n</root>"
     end
 
     test "handles XML with special characters" do
@@ -53,6 +51,32 @@ defmodule Authify.SAML.XMLSignatureTest do
       assert canonical =~ ~r/a="1" z="3"/
       # Should preserve content
       assert String.contains?(canonical, "Deep content")
+    end
+
+    test "implements exclusive C14N namespace placement, ordering, and escaping" do
+      xml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol"
+        xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion"
+        ID="_abc"
+        IssueInstant="2026-01-01T00:00:00Z"
+        Version="2.0"
+        AssertionConsumerServiceURL="https://sp.example.com/acs?a=1&amp;b=2">
+        <saml2:Issuer>https://sp.example.com</saml2:Issuer>
+        <saml2p:Extensions z="1" a="x>y&quot;'">text &amp; &lt; &gt; " '</saml2p:Extensions>
+      </saml2p:AuthnRequest>
+      """
+
+      expected =
+        """
+        <saml2p:AuthnRequest xmlns:saml2p="urn:oasis:names:tc:SAML:2.0:protocol" AssertionConsumerServiceURL="https://sp.example.com/acs?a=1&amp;b=2" ID="_abc" IssueInstant="2026-01-01T00:00:00Z" Version="2.0">
+          <saml2:Issuer xmlns:saml2="urn:oasis:names:tc:SAML:2.0:assertion">https://sp.example.com</saml2:Issuer>
+          <saml2p:Extensions a="x>y&quot;'" z="1">text &amp; &lt; &gt; " '</saml2p:Extensions>
+        </saml2p:AuthnRequest>
+        """
+        |> String.trim_trailing()
+
+      assert XMLSignature.canonicalize_xml(xml) == expected
     end
   end
 
@@ -366,6 +390,106 @@ defmodule Authify.SAML.XMLSignatureTest do
 
       assert {:error, "unsupported_signature_algorithm"} =
                XMLSignature.verify_signature(unsupported, certificate)
+    end
+
+    test "verifies a hand-built exclusive-C14N signed AuthnRequest independent of the signer", %{
+      certificate: certificate
+    } do
+      request_id = "_manual_request_123"
+
+      canonical_xml =
+        "<saml2p:AuthnRequest xmlns:saml2p=\"urn:oasis:names:tc:SAML:2.0:protocol\" " <>
+          "AssertionConsumerServiceURL=\"https://sp.example.com/acs\" " <>
+          "Destination=\"https://idp.example.com/sso\" " <>
+          "ID=\"#{request_id}\" " <>
+          ~s(IssueInstant="2026-01-01T00:00:00Z" Version="2.0">) <>
+          "<saml2:Issuer xmlns:saml2=\"urn:oasis:names:tc:SAML:2.0:assertion\">" <>
+          "https://sp.example.com</saml2:Issuer></saml2p:AuthnRequest>"
+
+      digest_b64 = :crypto.hash(:sha256, canonical_xml) |> Base.encode64()
+
+      canonical_signed_info =
+        "<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">" <>
+          "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod>" <>
+          "<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod>" <>
+          "<ds:Reference URI=\"##{request_id}\">" <>
+          "<ds:Transforms>" <>
+          "<ds:Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"></ds:Transform>" <>
+          "<ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:Transform>" <>
+          "</ds:Transforms>" <>
+          "<ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod>" <>
+          "<ds:DigestValue>#{digest_b64}</ds:DigestValue>" <>
+          "</ds:Reference></ds:SignedInfo>"
+
+      [pem_entry] = :public_key.pem_decode(certificate.private_key)
+      private_key = :public_key.pem_entry_decode(pem_entry)
+
+      signature_b64 =
+        :public_key.sign(canonical_signed_info, :sha256, private_key) |> Base.encode64()
+
+      cert_b64 =
+        certificate.certificate
+        |> String.replace("-----BEGIN CERTIFICATE-----", "")
+        |> String.replace("-----END CERTIFICATE-----", "")
+        |> String.replace(~r/\s/, "")
+
+      signature_element =
+        "<ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">" <>
+          canonical_signed_info <>
+          "<ds:SignatureValue>#{signature_b64}</ds:SignatureValue>" <>
+          "<ds:KeyInfo><ds:X509Data><ds:X509Certificate>#{cert_b64}</ds:X509Certificate>" <>
+          "</ds:X509Data></ds:KeyInfo></ds:Signature>"
+
+      signed_xml =
+        String.replace(
+          canonical_xml,
+          "</saml2:Issuer>",
+          "</saml2:Issuer>" <> signature_element,
+          global: false
+        )
+
+      assert {:ok, true} =
+               XMLSignature.verify_signature(signed_xml, certificate, require_root: true)
+
+      assert {:ok, %{canonical_xml: ^canonical_xml}} =
+               XMLSignature.verify_signature_element(signed_xml, certificate, require_root: true)
+    end
+
+    test "rejects missing or unsupported canonicalization and transform algorithms", %{
+      certificate: certificate
+    } do
+      xml = "<test><Issuer>https://example.com</Issuer><content>Algorithms</content></test>"
+      assert {:ok, signed_xml} = XMLSignature.sign_xml(xml, certificate)
+
+      bad_c14n =
+        String.replace(
+          signed_xml,
+          "http://www.w3.org/2001/10/xml-exc-c14n#",
+          "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+          global: false
+        )
+
+      assert {:error, "unsupported_signature_algorithm"} =
+               XMLSignature.verify_signature(bad_c14n, certificate)
+
+      missing_enveloped =
+        String.replace(
+          signed_xml,
+          ~s(<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>),
+          ""
+        )
+
+      assert {:error, "missing_enveloped_signature_transform"} =
+               XMLSignature.verify_signature(missing_enveloped, certificate)
+    end
+
+    test "returns structured errors for malformed XML instead of exiting", %{
+      certificate: certificate
+    } do
+      malformed = "<root><unclosed>  " <> String.duplicate(" ", 200)
+
+      assert {:error, reason} = XMLSignature.verify_signature(malformed, certificate)
+      assert is_binary(reason)
     end
 
     test "verifies signed requests that inherit the ds namespace from the Signature element", %{

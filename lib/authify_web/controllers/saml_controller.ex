@@ -177,7 +177,15 @@ defmodule AuthifyWeb.SAMLController do
         {:ok, request_info} ->
           case SAML.get_service_provider_by_entity_id(request_info.issuer, organization) do
             %SAML.ServiceProvider{} = sp ->
-              with :ok <- SAML.verify_saml_request_signature(saml_request, sp) do
+              verification_options =
+                signature_verification_options(conn, params, saml_request)
+
+              with :ok <-
+                     SAML.verify_saml_request_signature(
+                       saml_request,
+                       sp,
+                       verification_options
+                     ) do
                 create_saml_session(conn, request_info, sp, relay_state)
               end
 
@@ -235,8 +243,12 @@ defmodule AuthifyWeb.SAMLController do
           {:ok, :redirect_to_login, saml_session}
         end
 
-      {:error, changeset} ->
-        {:error, "Failed to create SAML session: #{inspect(changeset.errors)}"}
+      {:error, %Ecto.Changeset{errors: errors} = _changeset} ->
+        if Keyword.has_key?(errors, :request_id) do
+          {:error, "Invalid SAML request: request has already been used"}
+        else
+          {:error, "Failed to create SAML session: #{inspect(errors)}"}
+        end
     end
   end
 
@@ -301,26 +313,65 @@ defmodule AuthifyWeb.SAMLController do
   # SAML Single Logout (SLO) handler functions
 
   defp handle_slo_request(conn, saml_request, params) do
-    relay_state = params["RelayState"]
     organization = conn.assigns.current_organization
 
-    with {:ok, logout_request} <- parse_saml_logout_request(saml_request),
-         {:ok, sp} <- find_service_provider(logout_request.issuer, organization),
-         :ok <- terminate_user_sessions_if_present(conn),
-         :ok <- log_slo_event_if_user_present(conn, organization, sp),
-         {:ok, saml_response} <- SAML.generate_saml_logout_response(logout_request, sp) do
-      encoded_response = Base.encode64(saml_response)
-      send_saml_logout_response(conn, sp, encoded_response, relay_state)
+    result =
+      with {:ok, logout_request} <- parse_saml_logout_request(saml_request),
+           {:ok, sp} <- find_service_provider(logout_request.issuer, organization),
+           :ok <- verify_logout_request_signature(conn, params, saml_request, sp),
+           :ok <- terminate_user_sessions_if_present(conn),
+           :ok <- log_slo_event_if_user_present(conn, organization, sp),
+           {:ok, saml_response} <- SAML.generate_saml_logout_response(logout_request, sp) do
+        {:ok, sp, Base.encode64(saml_response)}
+      end
+
+    handle_slo_result(conn, result, params)
+  end
+
+  defp handle_slo_result(conn, {:ok, sp, encoded_response}, params) do
+    send_saml_logout_response(conn, sp, encoded_response, params["RelayState"])
+  end
+
+  defp handle_slo_result(conn, {:error, :service_provider_not_found, issuer}, _params) do
+    render_saml_error(conn, "Unknown service provider: #{issuer}")
+  end
+
+  defp handle_slo_result(conn, {:error, :invalid_logout_request, reason}, _params) do
+    render_saml_error(conn, "Invalid logout request: #{reason}")
+  end
+
+  defp handle_slo_result(conn, {:error, error}, _params) do
+    render_slo_error(conn, error)
+  end
+
+  defp verify_logout_request_signature(conn, params, saml_request, sp) do
+    SAML.verify_saml_request_signature(
+      saml_request,
+      sp,
+      signature_verification_options(conn, params, saml_request)
+    )
+  end
+
+  defp render_slo_error(conn, reason) when is_binary(reason) do
+    if String.starts_with?(reason, "Invalid SAML request signature") do
+      render_saml_error(conn, reason)
     else
-      {:error, :service_provider_not_found, issuer} ->
-        render_saml_error(conn, "Unknown service provider: #{issuer}")
-
-      {:error, :invalid_logout_request, reason} ->
-        render_saml_error(conn, "Invalid logout request: #{reason}")
-
-      {:error, reason} ->
-        render_saml_error(conn, "Failed to generate logout response: #{reason}")
+      render_saml_error(conn, "Failed to generate logout response: #{reason}")
     end
+  end
+
+  defp render_slo_error(conn, reason) do
+    render_saml_error(conn, "Failed to generate logout response: #{reason}")
+  end
+
+  defp signature_verification_options(conn, params, saml_request) do
+    [
+      sig_alg: params["SigAlg"],
+      signature: params["Signature"],
+      relay_state: params["RelayState"],
+      saml_request: saml_request,
+      raw_query: conn.query_string
+    ]
   end
 
   defp parse_saml_logout_request(saml_request) do

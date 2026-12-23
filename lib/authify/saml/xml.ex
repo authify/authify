@@ -33,6 +33,12 @@ defmodule Authify.SAML.XML do
   rescue
     error ->
       {:error, "Failed to parse SAML AuthnRequest: #{inspect(error)}"}
+  catch
+    :exit, reason ->
+      {:error, "Failed to parse SAML AuthnRequest: #{inspect(reason)}"}
+
+    :throw, reason ->
+      {:error, "Failed to parse SAML AuthnRequest: #{inspect(reason)}"}
   end
 
   def parse_authn_request(nil), do: {:error, "SAML request cannot be empty"}
@@ -59,6 +65,12 @@ defmodule Authify.SAML.XML do
   rescue
     error ->
       {:error, "Failed to parse SAML LogoutRequest: #{inspect(error)}"}
+  catch
+    :exit, reason ->
+      {:error, "Failed to parse SAML LogoutRequest: #{inspect(reason)}"}
+
+    :throw, reason ->
+      {:error, "Failed to parse SAML LogoutRequest: #{inspect(reason)}"}
   end
 
   def parse_logout_request(nil), do: {:error, "SAML logout request cannot be empty"}
@@ -71,34 +83,37 @@ defmodule Authify.SAML.XML do
   the request must contain a valid XML signature made by the certificate
   configured on the service provider, covering the request root element.
   """
-  def verify_request_signature(_saml_request_data, %ServiceProvider{sign_requests: false}) do
+  def verify_request_signature(saml_request_data, %ServiceProvider{} = service_provider) do
+    verify_request_signature(saml_request_data, service_provider, [])
+  end
+
+  def verify_request_signature(
+        _saml_request_data,
+        %ServiceProvider{sign_requests: false},
+        _options
+      ) do
     :ok
   end
 
   def verify_request_signature(
         _saml_request_data,
-        %ServiceProvider{sign_requests: true, certificate: certificate}
+        %ServiceProvider{sign_requests: true, certificate: certificate},
+        _options
       )
       when certificate in [nil, ""] do
-    {:error, "Service provider requires signed requests but has no certificate configured"}
+    {:error,
+     "Invalid SAML request signature: service provider requires signed requests but has no certificate configured"}
   end
 
   def verify_request_signature(
         saml_request_data,
-        %ServiceProvider{sign_requests: true, certificate: certificate}
+        %ServiceProvider{sign_requests: true, certificate: certificate},
+        options
       ) do
-    with {:ok, xml} <- decode_saml_data(saml_request_data),
-         {:ok, true} <- XMLSignature.verify_signature(xml, certificate, require_root: true) do
-      :ok
+    if redirect_signature_present?(options) do
+      verify_redirect_request_signature(certificate, options)
     else
-      {:ok, false} ->
-        {:error, "Invalid SAML request signature"}
-
-      {:error, reason} when is_binary(reason) ->
-        {:error, "Invalid SAML request signature: #{reason}"}
-
-      {:error, _reason} ->
-        {:error, "Invalid SAML request signature"}
+      verify_embedded_request_signature(saml_request_data, certificate)
     end
   end
 
@@ -314,6 +329,144 @@ defmodule Authify.SAML.XML do
 
   # Private helper functions
 
+  defp redirect_signature_present?(options) do
+    not is_nil(Keyword.get(options, :sig_alg)) or not is_nil(Keyword.get(options, :signature))
+  end
+
+  defp verify_embedded_request_signature(saml_request_data, certificate) do
+    with {:ok, xml} <- decode_saml_data(saml_request_data),
+         {:ok, true} <- XMLSignature.verify_signature(xml, certificate, require_root: true) do
+      :ok
+    else
+      {:ok, false} ->
+        {:error, "Invalid SAML request signature"}
+
+      {:error, reason} when is_binary(reason) ->
+        {:error, "Invalid SAML request signature: #{reason}"}
+
+      {:error, _reason} ->
+        {:error, "Invalid SAML request signature"}
+    end
+  end
+
+  defp verify_redirect_request_signature(certificate, options) do
+    sig_alg = Keyword.get(options, :sig_alg)
+    signature = Keyword.get(options, :signature)
+    raw_query = Keyword.get(options, :raw_query)
+
+    cond do
+      not is_binary(sig_alg) or sig_alg == "" ->
+        {:error, "Invalid SAML request signature: missing SigAlg parameter"}
+
+      not is_binary(signature) or signature == "" ->
+        {:error, "Invalid SAML request signature: missing Signature parameter"}
+
+      true ->
+        case build_redirect_signed_data(options) do
+          {:ok, signed_data} ->
+            signature_b64 = redirect_signature_value(raw_query, signature)
+
+            case XMLSignature.verify_redirect_signature(
+                   signed_data,
+                   sig_alg,
+                   signature_b64,
+                   certificate
+                 ) do
+              :ok ->
+                :ok
+
+              {:error, "signature_invalid"} ->
+                {:error, "Invalid SAML request signature"}
+
+              {:error, reason} when is_binary(reason) ->
+                {:error, "Invalid SAML request signature: #{reason}"}
+
+              {:error, _reason} ->
+                {:error, "Invalid SAML request signature"}
+            end
+
+          {:error, reason} ->
+            {:error, "Invalid SAML request signature: #{reason}"}
+        end
+    end
+  end
+
+  defp build_redirect_signed_data(options) do
+    raw_query = Keyword.get(options, :raw_query)
+    saml_request = Keyword.get(options, :saml_request)
+    relay_state = Keyword.get(options, :relay_state)
+    sig_alg = Keyword.get(options, :sig_alg)
+
+    with {:ok, raw_saml_request} <-
+           raw_parameter(raw_query, "SAMLRequest", saml_request, "SAMLRequest"),
+         {:ok, raw_sig_alg} <- raw_parameter(raw_query, "SigAlg", sig_alg, "SigAlg") do
+      relay_raw = raw_parameter(raw_query, "RelayState", relay_state, "RelayState")
+
+      case relay_raw do
+        {:ok, value} when is_binary(value) ->
+          {:ok, "SAMLRequest=#{raw_saml_request}&RelayState=#{value}&SigAlg=#{raw_sig_alg}"}
+
+        {:ok, nil} ->
+          {:ok, "SAMLRequest=#{raw_saml_request}&SigAlg=#{raw_sig_alg}"}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp raw_parameter(nil, _key, value, name) when is_binary(value) do
+    {:ok, URI.encode_www_form(value)}
+  rescue
+    _error -> {:error, "invalid #{name} parameter"}
+  catch
+    _, _ -> {:error, "invalid #{name} parameter"}
+  end
+
+  defp raw_parameter(nil, _key, nil, _name), do: {:ok, nil}
+
+  defp raw_parameter(raw_query, key, _fallback, name) when is_binary(raw_query) do
+    values =
+      raw_query
+      |> String.split("&", trim: false)
+      |> Enum.flat_map(fn pair ->
+        case String.split(pair, "=", parts: 2) do
+          [raw_key, raw_value] ->
+            if decode_query_component(raw_key) == key, do: [raw_value], else: []
+
+          [raw_key] ->
+            if decode_query_component(raw_key) == key, do: [""], else: []
+
+          _ ->
+            []
+        end
+      end)
+
+    case values do
+      [] -> {:ok, nil}
+      [value] -> {:ok, value}
+      _ -> {:error, "duplicate #{name} parameter"}
+    end
+  end
+
+  defp decode_query_component(value) when is_binary(value) do
+    URI.decode_www_form(value)
+  rescue
+    _error -> value
+  catch
+    _, _ -> value
+  end
+
+  defp redirect_signature_value(raw_query, fallback) do
+    case raw_parameter(raw_query, "Signature", nil, "Signature") do
+      {:ok, value} when is_binary(value) ->
+        decode_query_component(value)
+
+      _ ->
+        fallback
+    end
+  end
+
   defp xml_escape(value) when is_nil(value), do: ""
 
   defp xml_escape(value) when is_binary(value) do
@@ -397,16 +550,61 @@ defmodule Authify.SAML.XML do
   end
 
   defp decode_base64_saml(data) do
-    with {:ok, decoded} <- Base.decode64(data),
-         true <- String.contains?(decoded, "<") do
-      {:ok, decoded}
+    normalized = String.replace(data, ~r/\s+/, "")
+
+    with {:ok, decoded} <- Base.decode64(normalized),
+         {:ok, xml} <- decode_decoded_saml(decoded) do
+      {:ok, xml}
     else
       :error ->
         {:error, "Invalid Base64 encoding"}
 
-      false ->
-        {:error, "Decoded data is not valid XML"}
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp decode_decoded_saml(decoded) do
+    if String.starts_with?(String.trim_leading(decoded), "<") do
+      {:ok, decoded}
+    else
+      case inflate_saml(decoded) do
+        {:ok, inflated} ->
+          if String.starts_with?(String.trim_leading(inflated), "<") do
+            {:ok, inflated}
+          else
+            {:error, "Decoded data is not valid XML"}
+          end
+
+        {:error, _reason} ->
+          {:error, "Decoded data is not valid XML"}
+      end
+    end
+  end
+
+  defp inflate_saml(data) do
+    z = :zlib.open()
+
+    try do
+      :zlib.inflateInit(z, -15)
+      inflated = :zlib.inflate(z, data) |> IO.iodata_to_binary()
+      :zlib.inflateEnd(z)
+      {:ok, inflated}
+    after
+      :zlib.close(z)
+    end
+  rescue
+    _error -> inflate_saml_zlib(data)
+  catch
+    _kind, _reason -> inflate_saml_zlib(data)
+  end
+
+  defp inflate_saml_zlib(data) do
+    {:ok, :zlib.uncompress(data)}
+  rescue
+    _error -> {:error, "Failed to inflate SAML request"}
+  catch
+    _kind, _reason -> {:error, "Failed to inflate SAML request"}
   end
 
   defp validate_xml_data(data) do
