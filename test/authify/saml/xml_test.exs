@@ -167,6 +167,28 @@ defmodule Authify.SAML.XMLTest do
       assert is_binary(reason)
     end
 
+    test "rejects oversized raw XML SAML requests" do
+      oversized = "<root>" <> String.duplicate("A", 1_100_000) <> "</root>"
+
+      assert {:error, reason} = SAML.parse_saml_request(oversized)
+      assert reason =~ "exceeds maximum size"
+    end
+
+    test "rejects oversized uncompressed Base64 SAML requests" do
+      oversized = "<root>" <> String.duplicate("A", 1_100_000) <> "</root>"
+
+      assert {:error, reason} = SAML.parse_saml_request(Base.encode64(oversized))
+      assert reason =~ "exceeds maximum size"
+    end
+
+    test "accepts raw XML requests at the size limit" do
+      overhead = byte_size("<root></root>")
+      boundary = "<root>" <> String.duplicate("A", 1_048_576 - overhead) <> "</root>"
+
+      assert byte_size(boundary) == 1_048_576
+      assert {:error, "Missing or empty Request ID"} = SAML.parse_saml_request(boundary)
+    end
+
     test "rejects oversized decompressed HTTP-Redirect payloads" do
       payload = String.duplicate("A", 1_100_000)
       z = :zlib.open()
@@ -178,7 +200,7 @@ defmodule Authify.SAML.XMLTest do
         encoded = Base.encode64(compressed)
 
         assert {:error, reason} = SAML.parse_saml_request(encoded)
-        assert reason =~ "exceeds maximum decompressed size"
+        assert reason =~ "exceeds maximum size"
       after
         :zlib.close(z)
       end

@@ -7,7 +7,9 @@ defmodule Authify.SAML.XML do
   alias Authify.Accounts.User
   alias Authify.SAML.{ServiceProvider, Session, XMLSignature}
 
-  @max_decompressed_saml_bytes 1_048_576
+  @max_saml_bytes 1_048_576
+  @max_encoded_saml_bytes 2_097_152
+  @saml_size_error "SAML request exceeds maximum size"
 
   defguardp is_empty_list(list) when list == []
 
@@ -594,37 +596,51 @@ defmodule Authify.SAML.XML do
   defp decode_base64_saml(data) do
     normalized = String.replace(data, ~r/\s+/, "")
 
-    with {:ok, decoded} <- Base.decode64(normalized),
-         {:ok, xml} <- decode_decoded_saml(decoded) do
-      {:ok, xml}
+    if byte_size(normalized) > @max_encoded_saml_bytes do
+      {:error, @saml_size_error}
     else
-      :error ->
-        {:error, "Invalid Base64 encoding"}
+      with {:ok, decoded} <- Base.decode64(normalized),
+           {:ok, xml} <- decode_decoded_saml(decoded) do
+        {:ok, xml}
+      else
+        :error ->
+          {:error, "Invalid Base64 encoding"}
 
-      {:error, reason} ->
-        {:error, reason}
+        {:error, reason} ->
+          {:error, reason}
+      end
     end
   end
 
   defp decode_decoded_saml(decoded) do
     decoded = strip_utf8_bom(decoded)
 
-    if String.starts_with?(String.trim_leading(decoded), "<") do
-      {:ok, decoded}
-    else
-      case inflate_saml(decoded) do
-        {:ok, inflated} ->
-          inflated = strip_utf8_bom(inflated)
+    cond do
+      byte_size(decoded) > @max_saml_bytes ->
+        {:error, @saml_size_error}
 
-          if String.starts_with?(String.trim_leading(inflated), "<") do
-            {:ok, inflated}
-          else
-            {:error, "Decoded data is not valid XML"}
-          end
+      String.starts_with?(String.trim_leading(decoded), "<") ->
+        {:ok, decoded}
 
-        {:error, reason} ->
-          {:error, reason}
-      end
+      true ->
+        case inflate_saml(decoded) do
+          {:ok, inflated} ->
+            inflated = strip_utf8_bom(inflated)
+
+            cond do
+              byte_size(inflated) > @max_saml_bytes ->
+                {:error, @saml_size_error}
+
+              String.starts_with?(String.trim_leading(inflated), "<") ->
+                {:ok, inflated}
+
+              true ->
+                {:error, "Decoded data is not valid XML"}
+            end
+
+          {:error, reason} ->
+            {:error, reason}
+        end
     end
   end
 
@@ -637,12 +653,12 @@ defmodule Authify.SAML.XML do
         {:ok, inflated}
 
       {:error, :too_large} ->
-        {:error, "SAML request exceeds maximum decompressed size"}
+        {:error, @saml_size_error}
 
       {:error, _reason} ->
         case inflate_with_window_bits(data, 15) do
           {:ok, inflated} -> {:ok, inflated}
-          {:error, :too_large} -> {:error, "SAML request exceeds maximum decompressed size"}
+          {:error, :too_large} -> {:error, @saml_size_error}
           {:error, _reason} -> {:error, "Failed to inflate SAML request"}
         end
     end
@@ -654,7 +670,7 @@ defmodule Authify.SAML.XML do
     try do
       :zlib.inflateInit(z, window_bits)
 
-      case inflate_bounded(z, data, <<>>, @max_decompressed_saml_bytes) do
+      case inflate_bounded(z, data, <<>>, @max_saml_bytes) do
         {:ok, inflated} ->
           :zlib.inflateEnd(z)
           {:ok, inflated}
@@ -690,10 +706,15 @@ defmodule Authify.SAML.XML do
   end
 
   defp validate_xml_data(data) do
-    if String.contains?(data, "<") do
-      {:ok, data}
-    else
-      {:error, "Data is neither valid Base64 nor XML"}
+    cond do
+      byte_size(data) > @max_saml_bytes ->
+        {:error, @saml_size_error}
+
+      String.contains?(data, "<") ->
+        {:ok, data}
+
+      true ->
+        {:error, "Data is neither valid Base64 nor XML"}
     end
   end
 

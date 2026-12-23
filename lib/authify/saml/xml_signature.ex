@@ -180,8 +180,9 @@ defmodule Authify.SAML.XMLSignature do
   # Private helper functions
 
   defp parse_xml_document(xml) do
-    {protected_xml, sentinel} = protect_cr_references(xml)
-    {:ok, SweetXml.parse(protected_xml, document: true), sentinel}
+    with {:ok, protected_xml, sentinel} <- protect_cr_references(xml) do
+      {:ok, SweetXml.parse(protected_xml, document: true), sentinel}
+    end
   rescue
     error ->
       {:error, "Failed to parse XML: #{inspect(error)}"}
@@ -194,31 +195,40 @@ defmodule Authify.SAML.XMLSignature do
   end
 
   defp protect_cr_references(xml) do
-    sentinel = find_cr_sentinel(xml)
+    with {:ok, sentinel} <- find_cr_sentinel(xml) do
+      protected =
+        Regex.split(
+          ~r/(<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>)/s,
+          xml,
+          include_captures: true
+        )
+        |> Enum.map_join(fn segment ->
+          if String.starts_with?(segment, "<![CDATA[") or
+               String.starts_with?(segment, "<!--") or
+               String.starts_with?(segment, "<?") do
+            segment
+          else
+            Regex.replace(~r/&#(?:[xX]0*[dD]|0*13);/, segment, sentinel)
+          end
+        end)
 
-    protected =
-      Regex.split(
-        ~r/(<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>)/s,
-        xml,
-        include_captures: true
-      )
-      |> Enum.map_join(fn segment ->
-        if String.starts_with?(segment, "<![CDATA[") or
-             String.starts_with?(segment, "<!--") or
-             String.starts_with?(segment, "<?") do
-          segment
-        else
-          Regex.replace(~r/&#(?:[xX]0*[dD]|0*13);/, segment, sentinel)
-        end
-      end)
-
-    {protected, sentinel}
+      {:ok, protected, sentinel}
+    end
   end
 
   defp find_cr_sentinel(xml) do
-    Enum.find_value(0xF0000..0xF00FF, "\u{F0000}", fn codepoint ->
-      candidate = <<codepoint::utf8>>
-      if String.contains?(xml, candidate), do: nil, else: candidate
+    Enum.find_value(0xF0000..0xF00FF, {:error, "could not isolate CR references"}, fn
+      codepoint ->
+        candidate = <<codepoint::utf8>>
+        hex = Integer.to_string(codepoint, 16)
+        decimal = Integer.to_string(codepoint)
+        numeric_reference = ~r/&#(?:[xX]0*#{hex}|0*#{decimal});/i
+
+        if String.contains?(xml, candidate) or Regex.match?(numeric_reference, xml) do
+          nil
+        else
+          {:ok, candidate}
+        end
     end)
   end
 

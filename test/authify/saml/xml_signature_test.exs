@@ -62,6 +62,30 @@ defmodule Authify.SAML.XMLSignatureTest do
                ~s(<root xmlns="urn:default" xmlns:ds="urn:ds" ds:a="1"><x></x></root>)
     end
 
+    test "does not collide CR sentinels with numeric character references for PUA code points" do
+      cr_xml = ~s(<root a="x&#xD;y">a&#xD;b</root>)
+      pua = <<0xF0000::utf8>>
+
+      pua_xml = ~s(<root a="x&#xF0000;y">a&#xF0000;b</root>)
+      decimal_pua_xml = ~s(<root a="x&#983040;y">a&#983040;b</root>)
+      expected_pua = "<root a=\"x#{pua}y\">a#{pua}b</root>"
+
+      assert XMLSignature.canonicalize_xml(cr_xml) == ~s(<root a="x&#xD;y">a&#xD;b</root>)
+      assert XMLSignature.canonicalize_xml(pua_xml) == expected_pua
+      assert XMLSignature.canonicalize_xml(decimal_pua_xml) == expected_pua
+    end
+
+    test "returns an error when no CR sentinel is available" do
+      all_private_use =
+        Enum.map_join(0xF0000..0xF00FF, fn codepoint -> <<codepoint::utf8>> end)
+
+      xml = "<root>#{all_private_use}&#xD;</root>"
+
+      assert_raise ArgumentError, ~r/could not isolate CR references/, fn ->
+        XMLSignature.canonicalize_xml(xml)
+      end
+    end
+
     test "preserves document-level processing instructions" do
       xml = "<?pi data?><root><child/></root><?after data?>"
 
