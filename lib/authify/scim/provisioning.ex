@@ -237,6 +237,10 @@ defmodule Authify.SCIM.Provisioning do
 
   Sets scim_created_at and scim_updated_at timestamps.
   Generates a random password if not provided.
+
+  Trusted creation path: uses `User.create_changeset/3` so the organization
+  this function is given is applied. SCIM attributes never carry a role or
+  account status beyond `active`.
   """
   def create_user_scim(attrs, organization_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -258,7 +262,7 @@ defmodule Authify.SCIM.Provisioning do
 
     result =
       %User{}
-      |> User.registration_changeset(attrs, policy)
+      |> User.create_changeset(attrs, policy)
       |> User.apply_scim_timestamps(attrs)
       |> Repo.insert()
 
@@ -272,6 +276,11 @@ defmodule Authify.SCIM.Provisioning do
     end
   end
 
+  # Privileged fields the SCIM attribute surface may set on update. The
+  # generic changeset refuses to cast them; SCIM provisioning is an explicit
+  # authorized path for `active` (RFC 7644 soft delete), applied separately.
+  @scim_privileged_update_fields [:active]
+
   @doc """
   Updates a user via SCIM provisioning.
 
@@ -280,12 +289,15 @@ defmodule Authify.SCIM.Provisioning do
   def update_user_scim(%User{} = user, attrs) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    attrs = Map.put(attrs, :scim_updated_at, now)
+    {privileged_attrs, scalar_attrs} = Map.split(attrs, @scim_privileged_update_fields)
+
+    attrs = Map.put(scalar_attrs, :scim_updated_at, now)
 
     result =
       user
       |> User.changeset(attrs)
       |> User.apply_scim_timestamps(attrs)
+      |> apply_scim_privileged_changes(privileged_attrs)
       |> Repo.update()
 
     case result do
@@ -298,6 +310,12 @@ defmodule Authify.SCIM.Provisioning do
       error ->
         error
     end
+  end
+
+  defp apply_scim_privileged_changes(changeset, privileged_attrs) do
+    Enum.reduce(privileged_attrs, changeset, fn {field, value}, changeset ->
+      Ecto.Changeset.put_change(changeset, field, value)
+    end)
   end
 
   @doc """

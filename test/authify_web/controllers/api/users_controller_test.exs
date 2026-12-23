@@ -992,4 +992,173 @@ defmodule AuthifyWeb.API.UsersControllerTest do
              } = json_response(conn, 403)
     end
   end
+
+  describe "privilege escalation guards" do
+    # A non-admin actor that still holds users:write (for example through a
+    # session, which grants every API scope, or a legacy token).
+    defp non_admin_conn(regular_user, organization) do
+      build_conn()
+      |> put_req_header("accept", "application/vnd.authify.v1+json")
+      |> put_req_header("content-type", "application/vnd.authify.v1+json")
+      |> log_in_user(regular_user)
+      |> assign(:current_user, regular_user)
+      |> assign(:current_organization, organization)
+      |> assign(:api_authenticated, true)
+      |> assign(:current_scopes, ["users:read", "users:write"])
+    end
+
+    test "a non-admin with users:write cannot change user roles", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{regular_user.id}/role", %{role: "admin"})
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The role was not changed
+      assert Authify.Accounts.get_user!(regular_user.id).role == "user"
+    end
+
+    test "a non-admin with users:write cannot update another user", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      # The target is a different user; self-service profile updates are
+      # allowed, but managing other users is not.
+      target = user_fixture(organization: organization, role: "user")
+
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{target.id}", %{
+          user: %{"first_name" => "Hijacked"}
+        })
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The target was not modified
+      refute Authify.Repo.reload!(Authify.Accounts.get_user!(target.id)).first_name ==
+               "Hijacked"
+    end
+
+    test "a non-admin with users:write cannot create users", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/users", %{
+          user: %{
+            "first_name" => "Mallory",
+            "last_name" => "User",
+            "email" => "mallory-#{System.unique_integer([:positive])}@example.com",
+            "password" => "SecureP@ssw0rd!",
+            "password_confirmation" => "SecureP@ssw0rd!"
+          }
+        })
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "a non-admin with users:write cannot delete users", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      target = user_fixture(organization: organization, role: "user")
+
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/users/#{target.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The target still exists
+      assert Authify.Accounts.get_user!(target.id)
+    end
+
+    test "a non-admin with users:write cannot reset another user's MFA", %{
+      regular_user: regular_user,
+      organization: organization
+    } do
+      target = user_fixture(organization: organization, role: "user")
+
+      conn = non_admin_conn(regular_user, organization)
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/users/#{target.id}/mfa/reset")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "a personal access token whose owner is not an admin cannot change roles", %{
+      organization: organization
+    } do
+      # Simulate a legacy (or otherwise over-scoped) token: minted directly
+      # through the context with users:write by a non-admin owner.
+      token_owner = user_fixture(organization: organization, role: "user")
+
+      {:ok, token} =
+        Authify.PersonalAccessTokens.create_personal_access_token(token_owner, organization, %{
+          "name" => "Legacy Over-Scoped Token",
+          "scopes" => ["users:read", "users:write"]
+        })
+
+      target = user_fixture(organization: organization, role: "user")
+
+      conn =
+        build_conn()
+        |> put_req_header("accept", "application/vnd.authify.v1+json")
+        |> put_req_header("content-type", "application/vnd.authify.v1+json")
+        |> put_req_header("authorization", "Bearer #{token.plaintext_token}")
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{target.id}/role", %{role: "admin"})
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The target's role was not changed
+      assert Authify.Accounts.get_user!(target.id).role == "user"
+    end
+
+    test "application credentials with users:write can change user roles", %{
+      organization: organization
+    } do
+      target = user_fixture(organization: organization, role: "user")
+
+      conn =
+        build_conn()
+        |> put_req_header("accept", "application/vnd.authify.v1+json")
+        |> put_req_header("content-type", "application/vnd.authify.v1+json")
+        |> assign(:api_authenticated, true)
+        |> assign(:current_user, %{id: nil, email: "automation@example.com"})
+        |> assign(:current_organization, organization)
+        |> assign(:current_scopes, ["users:read", "users:write"])
+        |> assign(:actor_type, :application)
+        |> assign(:current_application, %{id: 1, name: "Automation App"})
+
+      response =
+        conn
+        |> put("/#{organization.slug}/api/users/#{target.id}/role", %{role: "admin"})
+        |> json_response(200)
+
+      assert response["data"]["attributes"]["role"] == "admin"
+    end
+  end
 end

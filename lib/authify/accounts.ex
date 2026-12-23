@@ -265,6 +265,11 @@ defmodule Authify.Accounts do
   When no username is supplied, one is generated (sanitized and unique within
   the organization). A supplied username is preserved as-is and validated
   normally; invalid or duplicate values are rejected.
+
+  This is a trusted creation path: `attrs` may carry the privileged creation
+  fields (`organization_id`, `role`, `active`). Callers building `attrs` from
+  request parameters must set those fields themselves (organization is forced
+  by the controller) and never forward them unvalidated.
   """
   def create_user(attrs \\ %{}) do
     normalized_attrs =
@@ -279,7 +284,7 @@ defmodule Authify.Accounts do
     policy = resolve_password_policy_from_attrs(normalized_attrs)
 
     %User{}
-    |> User.registration_changeset(normalized_attrs, policy)
+    |> User.create_changeset(normalized_attrs, policy)
     |> Repo.insert()
   end
 
@@ -356,6 +361,12 @@ defmodule Authify.Accounts do
 
   Note: Email management is now done through the user_emails association.
   Use add_email_to_user/2, set_primary_email/2, or verify_email/1 for email operations.
+
+  Privileged fields (`organization_id`, `role`, `active`,
+  `password_reset_required`) are ignored here: the generic changeset does not
+  cast them, so request parameters can never move a user between
+  organizations or escalate their role or status. Use `update_user_role/2`,
+  `disable_user/1`, `enable_user/1`, or `force_password_reset/1` for those.
   """
   def update_user(%User{} = user, attrs) do
     normalized_attrs =
@@ -788,9 +799,15 @@ defmodule Authify.Accounts do
 
   @doc """
   Updates a user's role within their organization.
+
+  Explicit privileged path: the generic `update_user/2` never casts `:role`.
+  Callers must have already established that the actor is allowed to change
+  roles.
   """
   def update_user_role(user, new_role) do
-    update_user(user, %{"role" => new_role})
+    user
+    |> User.role_changeset(%{"role" => new_role})
+    |> Repo.update()
   end
 
   @doc """
@@ -825,16 +842,26 @@ defmodule Authify.Accounts do
 
   @doc """
   Disables a user account.
+
+  Explicit privileged path: the generic `update_user/2` never casts `:active`.
   """
   def disable_user(user) do
-    update_user(user, %{"active" => false})
+    set_user_active(user, false)
   end
 
   @doc """
   Enables a user account.
+
+  Explicit privileged path: the generic `update_user/2` never casts `:active`.
   """
   def enable_user(user) do
-    update_user(user, %{"active" => true})
+    set_user_active(user, true)
+  end
+
+  defp set_user_active(user, active) do
+    user
+    |> Ecto.Changeset.change(%{active: active})
+    |> Repo.update()
   end
 
   @doc """

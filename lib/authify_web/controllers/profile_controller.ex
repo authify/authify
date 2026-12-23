@@ -452,6 +452,7 @@ defmodule AuthifyWeb.ProfileController do
       user: current_user,
       organization: organization,
       personal_access_tokens: personal_access_tokens,
+      allowed_pat_scopes: PersonalAccessTokens.allowed_creation_scopes(current_user),
       form: to_form(PersonalAccessTokens.change_personal_access_token(%PersonalAccessToken{}))
     )
   end
@@ -460,6 +461,26 @@ defmodule AuthifyWeb.ProfileController do
     current_user = conn.assigns.current_user
     organization = conn.assigns.current_organization
 
+    # A token may only grant scopes its creator is entitled to; otherwise any
+    # user could mint a token with privileges beyond their own role.
+    case PersonalAccessTokens.check_creation_scopes(
+           current_user,
+           requested_pat_scopes(pat_params)
+         ) do
+      :ok ->
+        do_create_personal_access_token(conn, current_user, organization, pat_params)
+
+      {:error, unauthorized_scopes} ->
+        conn
+        |> put_flash(
+          :error,
+          "Your account is not permitted to grant the following scopes: #{Enum.join(unauthorized_scopes, ", ")}."
+        )
+        |> redirect(to: ~p"/#{organization.slug}/profile/personal-access-tokens")
+    end
+  end
+
+  defp do_create_personal_access_token(conn, current_user, organization, pat_params) do
     case PersonalAccessTokens.create_personal_access_token(current_user, organization, pat_params) do
       {:ok, pat} ->
         pat = Authify.Repo.preload(pat, :scopes)
@@ -493,8 +514,24 @@ defmodule AuthifyWeb.ProfileController do
           user: current_user,
           organization: organization,
           personal_access_tokens: personal_access_tokens,
+          allowed_pat_scopes: PersonalAccessTokens.allowed_creation_scopes(current_user),
           form: to_form(changeset)
         )
+    end
+  end
+
+  # Extracts the requested scopes from PAT params, which may arrive as a list
+  # (form checkboxes) or a space-separated string (legacy/API clients).
+  defp requested_pat_scopes(params) do
+    case params["scopes"] do
+      scopes when is_list(scopes) ->
+        Enum.reject(scopes, &(&1 in [nil, ""]))
+
+      scopes when is_binary(scopes) ->
+        scopes |> String.split(" ") |> Enum.reject(&(&1 == ""))
+
+      _ ->
+        []
     end
   end
 

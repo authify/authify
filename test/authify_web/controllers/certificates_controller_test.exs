@@ -190,4 +190,62 @@ defmodule AuthifyWeb.CertificatesControllerTest do
 
     pem_tuple
   end
+
+  describe "GET /:org_slug/certificates/:id/download/:type" do
+    test "an organization admin can download the private key", %{
+      conn: conn,
+      organization: organization
+    } do
+      {certificate_pem, private_key_pem} = sample_pems(organization)
+
+      {:ok, certificate} =
+        Certificates.create_certificate(organization, %{
+          "name" => "Downloadable Cert",
+          "usage" => "saml_signing",
+          "certificate" => certificate_pem,
+          "private_key" => private_key_pem,
+          "is_active" => true
+        })
+
+      conn =
+        get(conn, "/#{organization.slug}/certificates/#{certificate.id}/download/private_key")
+
+      assert conn.status == 200
+      assert conn.resp_body == private_key_pem
+    end
+
+    test "download is denied and halted when the user may not access the certificate", %{
+      organization: organization
+    } do
+      # A global administrator switched into a regular organization passes the
+      # admin pipeline but is not a member of that organization, so the
+      # certificate download guard must stop the request.
+      {certificate_pem, private_key_pem} = sample_pems(organization)
+
+      {:ok, certificate} =
+        Certificates.create_certificate(organization, %{
+          "name" => "Guarded Cert",
+          "usage" => "saml_signing",
+          "certificate" => certificate_pem,
+          "private_key" => private_key_pem,
+          "is_active" => true
+        })
+
+      global_org = Authify.Accounts.get_organization_by_slug("authify-global")
+      global_admin = user_fixture(organization: global_org, role: "admin")
+
+      conn =
+        build_conn()
+        |> Plug.Test.init_test_session(%{})
+        |> Authify.Guardian.Plug.sign_in(global_admin)
+        |> put_session(:current_organization_id, organization.id)
+        |> get("/#{organization.slug}/certificates/#{certificate.id}/download/private_key")
+
+      assert redirected_to(conn) == "/#{organization.slug}/certificates"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "don't have permission"
+
+      # No certificate material was served
+      refute is_binary(conn.resp_body) and conn.resp_body =~ "PRIVATE KEY"
+    end
+  end
 end

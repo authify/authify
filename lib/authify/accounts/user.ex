@@ -100,14 +100,12 @@ defmodule Authify.Accounts.User do
     timestamps(type: :utc_datetime)
   end
 
-  @optional_fields [
+  # Fields the generic changeset may cast. These are profile data any
+  # authorized update path may change.
+  @profile_fields [
     :first_name,
     :last_name,
     :username,
-    :organization_id,
-    :role,
-    :active,
-    :password_reset_required,
     :theme_preference,
     :external_id,
     :avatar_url,
@@ -119,16 +117,37 @@ defmodule Authify.Accounts.User do
     :team,
     :title
   ]
+
+  # Privileged fields that must never be mass-assigned through the generic
+  # changeset: organization placement, role, account status, and the forced
+  # password-reset flag all change access or tenant boundaries. They are only
+  # set by the explicit, authorized paths below (`create_changeset/3`,
+  # `role_changeset/2`, and `Authify.Accounts.disable_user/1` and friends).
+
+  # Privileged fields trusted creation paths may set. Only code that has
+  # already decided the new user's organization, role, and status (invitations,
+  # organization setup, admin user creation, SCIM provisioning) may pass them.
+  @creation_fields [:organization_id, :role, :active]
+
   @password_fields [:password, :password_confirmation]
 
-  @doc false
+  @doc """
+  Generic changeset for profile data.
+
+  Privileged fields (`organization_id`, `role`, `active`,
+  `password_reset_required`) are deliberately not cast here, so request
+  parameters can never move a user between organizations or escalate their
+  role or status through a generic update. `organization_id` is therefore
+  immutable on update. Use `create_changeset/3` for creation and
+  `role_changeset/2` for role changes.
+  """
   def changeset(user, attrs) do
     changeset(user, attrs, Authify.PasswordPolicy.default_policy())
   end
 
   def changeset(user, attrs, policy) do
     user
-    |> cast(attrs, @optional_fields ++ @password_fields)
+    |> cast(attrs, @profile_fields ++ @password_fields)
     |> validate_username()
     |> validate_role()
     |> validate_password(policy)
@@ -140,6 +159,38 @@ defmodule Authify.Accounts.User do
     |> validate_phone_number()
     |> maybe_reset_phone_verified()
     |> foreign_key_constraint(:organization_id, name: "users_organization_id_fkey")
+  end
+
+  @doc """
+  Changeset for trusted user creation paths.
+
+  Builds on `registration_changeset/3` and additionally casts the privileged
+  creation fields (organization, role, active status). Callers must have
+  already established which organization and role the new user receives;
+  never pass raw request parameters to this changeset.
+  """
+  def create_changeset(user, attrs) do
+    create_changeset(user, attrs, Authify.PasswordPolicy.default_policy())
+  end
+
+  def create_changeset(user, attrs, policy) do
+    user
+    |> registration_changeset(attrs, policy)
+    |> cast(attrs, @creation_fields)
+    |> validate_role()
+  end
+
+  @doc """
+  Changeset for explicitly changing a user's role.
+
+  This is the only changeset that casts `:role`. Callers must have already
+  established that the actor is allowed to change roles (for example an
+  organization admin managing their own organization).
+  """
+  def role_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:role])
+    |> validate_role()
   end
 
   @doc """

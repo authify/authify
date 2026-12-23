@@ -134,26 +134,26 @@ defmodule AuthifyWeb.CertificatesController do
     # Check access permissions
     current_user = conn.assigns.current_user
 
-    unless Certificate.accessible_by_user?(certificate, current_user, "admin") do
+    if Certificate.accessible_by_user?(certificate, current_user, "admin") do
+      {content, filename} =
+        case type do
+          "certificate" ->
+            {certificate.certificate, "#{sanitize_filename(certificate.name)}_certificate.pem"}
+
+          "private_key" ->
+            {certificate.private_key, "#{sanitize_filename(certificate.name)}_private_key.pem"}
+        end
+
+      conn
+      |> put_resp_content_type("application/x-pem-file")
+      |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
+      |> send_resp(200, content)
+    else
       conn
       |> put_flash(:error, "You don't have permission to download this certificate.")
-      |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/certificates")
+      |> redirect(to: ~p"/#{organization.slug}/certificates")
       |> halt()
     end
-
-    {content, filename} =
-      case type do
-        "certificate" ->
-          {certificate.certificate, "#{sanitize_filename(certificate.name)}_certificate.pem"}
-
-        "private_key" ->
-          {certificate.private_key, "#{sanitize_filename(certificate.name)}_private_key.pem"}
-      end
-
-    conn
-    |> put_resp_content_type("application/x-pem-file")
-    |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
-    |> send_resp(200, content)
   end
 
   # Sanitize filename to prevent header injection

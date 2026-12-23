@@ -53,9 +53,8 @@ defmodule AuthifyWeb.UsersControllerTest do
       # Should redirect to the user page
       assert redirected_to(conn) == ~p"/#{organization.slug}/users/#{admin_user.id}"
 
-      # Since the test environment doesn't have organization context setup like production,
-      # we'll just verify that the endpoint works without throwing errors
-      # The actual business logic protection is tested in the working scenarios
+      # The guard must actually stop the disable: the account stays active
+      assert Accounts.get_user!(admin_user.id).active
     end
   end
 
@@ -1003,6 +1002,266 @@ defmodule AuthifyWeb.UsersControllerTest do
       # Verify TOTP is disabled after reset
       updated_user = Authify.Accounts.get_user!(regular_user.id)
       refute Authify.Accounts.User.totp_enabled?(updated_user)
+    end
+  end
+
+  describe "privilege escalation guards" do
+    defp sign_in_admin(conn, admin_user, organization) do
+      conn
+      |> Plug.Test.init_test_session(%{})
+      |> Guardian.Plug.sign_in(admin_user)
+      |> put_session(:current_organization_id, organization.id)
+      |> assign(:current_organization, organization)
+      |> assign(:current_user, admin_user)
+    end
+
+    defp global_org do
+      Accounts.get_organization_by_slug("authify-global")
+    end
+
+    test "org admin cannot promote a user to global admin from a non-global organization", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{target_user.id}/promote_global")
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/users"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Access denied"
+
+      # The target was not promoted and was not moved across tenants
+      updated_target = Accounts.get_user!(target_user.id)
+      assert updated_target.role == "user"
+      assert updated_target.organization_id == other_organization.id
+      assert updated_target.active
+    end
+
+    test "org admin cannot demote a global admin from a non-global organization", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      global = global_org()
+      admin_user = admin_user_fixture(organization)
+      global_admin = admin_user_fixture(global)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{global_admin.id}/demote_global")
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/users"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Access denied"
+
+      # The global admin was neither demoted nor disabled
+      updated_target = Accounts.get_user!(global_admin.id)
+      assert updated_target.role == "admin"
+      assert updated_target.active
+    end
+
+    test "global admin can promote a user within the global organization", %{conn: conn} do
+      global = global_org()
+      global_admin = admin_user_fixture(global)
+      target_user = user_for_organization_fixture(global)
+
+      conn =
+        conn
+        |> sign_in_admin(global_admin, global)
+        |> patch(~p"/#{global.slug}/users/#{target_user.id}/promote_global")
+
+      assert redirected_to(conn) == ~p"/#{global.slug}/users/#{target_user.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "promoted to global admin"
+
+      assert Accounts.get_user!(target_user.id).role == "admin"
+    end
+
+    test "global admin cannot demote themselves", %{conn: conn} do
+      global = global_org()
+      global_admin = admin_user_fixture(global)
+
+      conn =
+        conn
+        |> sign_in_admin(global_admin, global)
+        |> patch(~p"/#{global.slug}/users/#{global_admin.id}/demote_global")
+
+      assert redirected_to(conn) == ~p"/#{global.slug}/users/#{global_admin.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "cannot demote yourself"
+
+      updated_admin = Accounts.get_user!(global_admin.id)
+      assert updated_admin.role == "admin"
+      assert updated_admin.active
+    end
+
+    test "update_role returns 404 for a user from another organization", %{conn: conn} do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{target_user.id}/role/admin")
+
+      assert conn.status == 404
+
+      # The target's role is untouched
+      assert Accounts.get_user!(target_user.id).role == "user"
+    end
+
+    test "admin can update a role within their organization", %{conn: conn} do
+      organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{target_user.id}/role/admin")
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/users/#{target_user.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "role updated to admin"
+
+      assert Accounts.get_user!(target_user.id).role == "admin"
+    end
+
+    test "admin cannot demote themselves from admin privileges", %{conn: conn} do
+      organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{admin_user.id}/role/user")
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/users/#{admin_user.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "cannot demote yourself"
+
+      assert Accounts.get_user!(admin_user.id).role == "admin"
+    end
+
+    test "disable_user returns 404 for a user from another organization", %{conn: conn} do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{target_user.id}/disable")
+
+      assert conn.status == 404
+
+      # The target is untouched
+      updated_target = Accounts.get_user!(target_user.id)
+      assert updated_target.active
+      assert updated_target.organization_id == other_organization.id
+    end
+
+    test "force_password_reset returns 404 for a user from another organization", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> post(~p"/#{organization.slug}/users/#{target_user.id}/reset_password")
+
+      assert conn.status == 404
+
+      # The target was not flagged
+      refute Accounts.get_user!(target_user.id).password_reset_required
+    end
+
+    test "update ignores privileged fields but applies profile fields", %{conn: conn} do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> put(~p"/#{organization.slug}/users/#{target_user.id}",
+          user: %{
+            "first_name" => "Renamed",
+            "role" => "admin",
+            "organization_id" => other_organization.id,
+            "active" => false,
+            "password_reset_required" => true
+          }
+        )
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/users/#{target_user.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "updated successfully"
+
+      updated_target = Accounts.get_user!(target_user.id)
+      assert updated_target.first_name == "Renamed"
+      assert updated_target.role == "user"
+      assert updated_target.organization_id == organization.id
+      assert updated_target.active
+      refute updated_target.password_reset_required
+    end
+
+    test "edit returns 404 for a user from another organization", %{conn: conn} do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> get(~p"/#{organization.slug}/users/#{target_user.id}/edit")
+
+      assert conn.status == 404
+    end
+
+    test "update returns 404 for a user from another organization", %{conn: conn} do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> put(~p"/#{organization.slug}/users/#{target_user.id}",
+          user: %{"first_name" => "Cross Tenant"}
+        )
+
+      assert conn.status == 404
+
+      # The target was not modified
+      assert Accounts.get_user!(target_user.id).first_name != "Cross Tenant"
+    end
+
+    test "update_custom_attributes returns 404 for a user from another organization", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      other_organization = organization_fixture()
+      admin_user = admin_user_fixture(organization)
+      target_user = user_for_organization_fixture(other_organization)
+
+      conn =
+        conn
+        |> sign_in_admin(admin_user, organization)
+        |> patch(~p"/#{organization.slug}/users/#{target_user.id}/custom-attributes",
+          custom_attribute: %{"anything" => "value"}
+        )
+
+      assert conn.status == 404
     end
   end
 end

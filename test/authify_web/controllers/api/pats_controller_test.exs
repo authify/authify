@@ -296,6 +296,97 @@ defmodule AuthifyWeb.API.PatsControllerTest do
 
       assert response["error"]["type"] == "insufficient_permissions"
     end
+
+    test "a session-authenticated non-admin cannot mint a token with management scopes", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      user = user_fixture(organization: organization, role: "user")
+
+      # Session and JWT callers hold every API scope, so the token-scope subset
+      # rule alone would not constrain them; the creator's role must be.
+      conn = authenticate_as_non_pat(conn, user, Authify.Scopes.pat_scopes())
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/pats", %{
+          "personal_access_token" => %{
+            "name" => "Escalated Via Session",
+            "scopes" => ["users:write"]
+          }
+        })
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+      assert response["error"]["details"]["requested"] == ["users:write"]
+
+      assert PersonalAccessTokens.list_personal_access_tokens(user) == []
+    end
+
+    test "a session-authenticated admin can mint a token with management scopes", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      admin = user_fixture(organization: organization, role: "admin")
+
+      conn = authenticate_as_non_pat(conn, admin, Authify.Scopes.pat_scopes())
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/pats", %{
+          "personal_access_token" => %{
+            "name" => "Admin Automation",
+            "scopes" => ["users:write"]
+          }
+        })
+        |> json_response(201)
+
+      assert response["data"]["attributes"]["scopes"] == ["users:write"]
+    end
+
+    test "a PAT cannot mint scopes beyond its owner's role even when the token holds them", %{
+      conn: conn
+    } do
+      organization = organization_fixture()
+      # A non-admin whose token holds users:write (as legacy tokens minted
+      # before the entitlement rule could). The token-scope subset rule passes;
+      # the creator's role must still entitle them to the scope.
+      owner = user_fixture(organization: organization, role: "user")
+
+      conn = authenticate_with_pat(conn, owner, ["profile:write", "users:write"])
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/pats", %{
+          "personal_access_token" => %{
+            "name" => "Escalated Via Legacy PAT",
+            "scopes" => ["users:write"]
+          }
+        })
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_scope"
+      assert response["error"]["details"]["requested"] == ["users:write"]
+    end
+
+    test "an admin PAT can mint management scopes it holds", %{conn: conn} do
+      organization = organization_fixture()
+      admin = user_fixture(organization: organization, role: "admin")
+
+      conn = authenticate_with_pat(conn, admin, ["profile:write", "users:write"])
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/pats", %{
+          "personal_access_token" => %{
+            "name" => "Admin Minted",
+            "scopes" => ["users:write"]
+          }
+        })
+        |> json_response(201)
+
+      assert response["data"]["attributes"]["scopes"] == ["users:write"]
+    end
   end
 
   describe "GET /api/pats" do

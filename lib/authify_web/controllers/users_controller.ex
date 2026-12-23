@@ -157,42 +157,34 @@ defmodule AuthifyWeb.UsersController do
       when is_map(values) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user!(id)
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        case Accounts.update_user_custom_attributes(target_user, values) do
+          {:ok, _values} ->
+            conn
+            |> put_flash(:info, "Custom attributes updated successfully.")
+            |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
 
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
-          conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
-          |> halt()
+          {:error, errors} ->
+            invitations = Invitations.list_invitations_by_inviter(target_user.id)
+
+            conn
+            |> put_flash(
+              :error,
+              "Could not update custom attributes. Please check the errors below."
+            )
+            |> render_user_show(
+              target_user,
+              invitations,
+              conn.assigns.current_user,
+              organization,
+              organization.slug == "authify-global",
+              errors
+            )
         end
-      end
 
-    case Accounts.update_user_custom_attributes(target_user, values) do
-      {:ok, _values} ->
-        conn
-        |> put_flash(:info, "Custom attributes updated successfully.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-
-      {:error, errors} ->
-        invitations = Invitations.list_invitations_by_inviter(target_user.id)
-
-        conn
-        |> put_flash(:error, "Could not update custom attributes. Please check the errors below.")
-        |> render_user_show(
-          target_user,
-          invitations,
-          conn.assigns.current_user,
-          organization,
-          organization.slug == "authify-global",
-          errors
-        )
+      {:not_found, halted_conn} ->
+        halted_conn
     end
   end
 
@@ -245,26 +237,26 @@ defmodule AuthifyWeb.UsersController do
     if organization.slug != "authify-global" do
       conn
       |> put_flash(:error, "Access denied.")
-      |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users")
+      |> redirect(to: ~p"/#{organization.slug}/users")
       |> halt()
-    end
+    else
+      target_user = Accounts.get_user_globally!(id)
 
-    target_user = Accounts.get_user_globally!(id)
+      # Promote user to admin role
+      case Accounts.update_user_role(target_user, "admin") do
+        {:ok, updated_user} ->
+          conn
+          |> put_flash(
+            :info,
+            "#{Accounts.User.full_name(updated_user)} promoted to global admin successfully."
+          )
+          |> redirect(to: ~p"/#{organization.slug}/users/#{updated_user.id}")
 
-    # Promote user to admin role
-    case Accounts.update_user_role(target_user, "admin") do
-      :ok ->
-        conn
-        |> put_flash(
-          :info,
-          "#{Accounts.User.full_name(target_user)} promoted to global admin successfully."
-        )
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-
-      {:error, _changeset} ->
-        conn
-        |> put_flash(:error, "Could not promote user to global admin.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+        {:error, _changeset} ->
+          conn
+          |> put_flash(:error, "Could not promote user to global admin.")
+          |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+      end
     end
   end
 
@@ -274,66 +266,67 @@ defmodule AuthifyWeb.UsersController do
     if organization.slug != "authify-global" do
       conn
       |> put_flash(:error, "Access denied.")
-      |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users")
+      |> redirect(to: ~p"/#{organization.slug}/users")
       |> halt()
-    end
+    else
+      target_user = Accounts.get_user_globally!(id)
 
-    target_user = Accounts.get_user_globally!(id)
-
-    # Cannot demote yourself
-    if target_user.id == conn.assigns.current_user.id do
-      conn
-      |> put_flash(:error, "You cannot demote yourself.")
-      |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-      |> halt()
-    end
-
-    # For now, we'll remove them from the global organization
-    # In a real implementation, you might want to move them to a different organization
-    case Accounts.remove_user_from_organization(target_user.id, organization.id) do
-      :ok ->
+      # Cannot demote yourself
+      if target_user.id == conn.assigns.current_user.id do
         conn
-        |> put_flash(:info, "#{Accounts.User.full_name(target_user)} removed from global admin.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users")
+        |> put_flash(:error, "You cannot demote yourself.")
+        |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+        |> halt()
+      else
+        # For now, we'll remove them from the global organization
+        # In a real implementation, you might want to move them to a different organization
+        case Accounts.remove_user_from_organization(target_user.id, organization.id) do
+          :ok ->
+            conn
+            |> put_flash(
+              :info,
+              "#{Accounts.User.full_name(target_user)} removed from global admin."
+            )
+            |> redirect(to: ~p"/#{organization.slug}/users")
 
-      {:error, _reason} ->
-        conn
-        |> put_flash(:error, "Could not demote global admin.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+          {:error, _reason} ->
+            conn
+            |> put_flash(:error, "Could not demote global admin.")
+            |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+        end
+      end
     end
   end
 
   def update_role(conn, %{"id" => id, "role" => new_role}) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user!(id)
-        # Verify user belongs to current organization
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        if self_demotion?(conn, organization, target_user, new_role) do
           conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
+          |> put_flash(:error, "You cannot demote yourself from admin privileges.")
+          |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
           |> halt()
+        else
+          apply_role_change(conn, organization, target_user, new_role)
         end
-      end
 
-    # Prevent users from demoting themselves from admin to user
-    if target_user.id == conn.assigns.current_user.id do
-      if target_user.organization_id == organization.id && target_user.role == "admin" &&
-           new_role == "user" do
-        conn
-        |> put_flash(:error, "You cannot demote yourself from admin privileges.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-        |> halt()
-      end
+      {:not_found, halted_conn} ->
+        halted_conn
     end
+  end
 
+  # An admin may not strip their own admin privileges: the guard keeps the
+  # last administrator of an organization from locking themselves out.
+  defp self_demotion?(conn, organization, target_user, new_role) do
+    target_user.id == conn.assigns.current_user.id and
+      target_user.organization_id == organization.id and
+      target_user.role == "admin" and
+      new_role == "user"
+  end
+
+  defp apply_role_change(conn, organization, target_user, new_role) do
     case Accounts.update_user_role(target_user, new_role) do
       {:ok, updated_user} ->
         # Log role change
@@ -348,97 +341,72 @@ defmodule AuthifyWeb.UsersController do
           :info,
           "#{Accounts.User.full_name(updated_user)}'s role updated to #{new_role}."
         )
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{updated_user.id}")
+        |> redirect(to: ~p"/#{organization.slug}/users/#{updated_user.id}")
 
       {:error, _changeset} ->
         conn
         |> put_flash(:error, "Could not update user role.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+        |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
     end
   end
 
   def force_password_reset(conn, %{"id" => id}) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user!(id)
-        # Verify user belongs to current organization
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
-          conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
-          |> halt()
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        case Accounts.force_password_reset(target_user) do
+          {:ok, _user} ->
+            conn
+            |> put_flash(
+              :info,
+              "Password reset initiated for #{Accounts.User.full_name(target_user)}."
+            )
+            |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+
+          {:error, _changeset} ->
+            conn
+            |> put_flash(:error, "Could not reset user password.")
+            |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
         end
-      end
 
-    case Accounts.force_password_reset(target_user) do
-      {:ok, _user} ->
-        conn
-        |> put_flash(
-          :info,
-          "Password reset initiated for #{Accounts.User.full_name(target_user)}."
-        )
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-
-      {:error, _changeset} ->
-        conn
-        |> put_flash(:error, "Could not reset user password.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+      {:not_found, halted_conn} ->
+        halted_conn
     end
   end
 
   def disable_user(conn, %{"id" => id}) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user_with_organizations!(id)
-        # Verify user belongs to current organization
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        # Prevent users from disabling themselves
+        if target_user.id == conn.assigns.current_user.id do
           conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
+          |> put_flash(:error, "You cannot disable your own account.")
+          |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
           |> halt()
+        else
+          case Accounts.disable_user(target_user) do
+            {:ok, disabled_user} ->
+              # Log user disable
+              log_audit_event(conn, :user_disabled, disabled_user, %{
+                target_user_email: User.get_primary_email_value(target_user)
+              })
 
-          # This return value won't be reached due to halt()
-          nil
+              conn
+              |> put_flash(:info, "#{Accounts.User.full_name(target_user)} has been disabled.")
+              |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+
+            {:error, _changeset} ->
+              conn
+              |> put_flash(:error, "Could not disable user.")
+              |> redirect(to: ~p"/#{organization.slug}/users/#{target_user.id}")
+          end
         end
-      end
 
-    # Prevent users from disabling themselves
-    if target_user.id == conn.assigns.current_user.id do
-      conn
-      |> put_flash(:error, "You cannot disable your own account.")
-      |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-      |> halt()
-    end
-
-    case Accounts.disable_user(target_user) do
-      {:ok, disabled_user} ->
-        # Log user disable
-        log_audit_event(conn, :user_disabled, disabled_user, %{
-          target_user_email: User.get_primary_email_value(target_user)
-        })
-
-        conn
-        |> put_flash(:info, "#{Accounts.User.full_name(target_user)} has been disabled.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
-
-      {:error, _changeset} ->
-        conn
-        |> put_flash(:error, "Could not disable user.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{target_user.id}")
+      {:not_found, halted_conn} ->
+        halted_conn
     end
   end
 
@@ -489,6 +457,7 @@ defmodule AuthifyWeb.UsersController do
         |> put_status(:not_found)
         |> put_view(AuthifyWeb.ErrorHTML)
         |> render(:"404")
+        |> halt()
       end
     end
   end
@@ -509,69 +478,49 @@ defmodule AuthifyWeb.UsersController do
   def edit(conn, %{"id" => id}) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user!(id)
-        # Verify user belongs to current organization
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
-          conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
-          |> halt()
-        end
-      end
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        target_user = Authify.Repo.preload(target_user, :emails)
+        changeset = Accounts.change_user_form(target_user)
 
-    target_user = Authify.Repo.preload(target_user, :emails)
-    changeset = Accounts.change_user_form(target_user)
+        render_edit_form(conn, changeset, target_user, organization)
 
-    render_edit_form(conn, changeset, target_user, organization)
+      {:not_found, halted_conn} ->
+        halted_conn
+    end
   end
 
   def update(conn, %{"id" => id, "user" => user_params}) do
     organization = conn.assigns.current_organization
 
-    target_user =
-      if organization.slug == "authify-global" do
-        Accounts.get_user_globally!(id)
-      else
-        user = Accounts.get_user!(id)
-        # Verify user belongs to current organization
-        if Accounts.User.member_of?(user, organization.id) do
-          user
-        else
-          conn
-          |> put_status(:not_found)
-          |> put_view(AuthifyWeb.ErrorHTML)
-          |> render(:"404")
-          |> halt()
+    case fetch_organization_user(conn, organization, id) do
+      {:ok, target_user} ->
+        # Email management is handled through the dedicated email flows, not the
+        # edit form; dropping the param prevents an accidental email replacement.
+        # Privileged fields (role, active, organization_id) are ignored by the
+        # changeset; they have their own explicit endpoints.
+        user_params = Map.delete(user_params, "email")
+
+        case Accounts.update_user(target_user, user_params) do
+          {:ok, user} ->
+            # Log user update
+            log_audit_event(conn, :user_updated, user, %{
+              updated_user_email: User.get_primary_email_value(user),
+              updated_fields: Map.keys(user_params)
+            })
+
+            conn
+            |> put_flash(:info, "#{Accounts.User.full_name(user)} has been updated successfully.")
+            |> redirect(to: ~p"/#{organization.slug}/users/#{user.id}")
+
+          {:error, changeset} ->
+            target_user = Authify.Repo.preload(target_user, :emails)
+
+            render_edit_form(conn, changeset, target_user, organization)
         end
-      end
 
-    # Email management is handled through the dedicated email flows, not the
-    # edit form; dropping the param prevents an accidental email replacement.
-    user_params = Map.delete(user_params, "email")
-
-    case Accounts.update_user(target_user, user_params) do
-      {:ok, user} ->
-        # Log user update
-        log_audit_event(conn, :user_updated, user, %{
-          updated_user_email: User.get_primary_email_value(user),
-          updated_fields: Map.keys(user_params)
-        })
-
-        conn
-        |> put_flash(:info, "#{Accounts.User.full_name(user)} has been updated successfully.")
-        |> redirect(to: ~p"/#{conn.assigns.current_organization.slug}/users/#{user.id}")
-
-      {:error, changeset} ->
-        target_user = Authify.Repo.preload(target_user, :emails)
-
-        render_edit_form(conn, changeset, target_user, organization)
+      {:not_found, halted_conn} ->
+        halted_conn
     end
   end
 
@@ -627,8 +576,9 @@ defmodule AuthifyWeb.UsersController do
   end
 
   # Resolves a user by id within the admin's current organization scope.
-  # Global admins may target any user. Renders a 404 and returns the halted
-  # connection when the user is outside the organization.
+  # Global admins may target any user. Renders and halts a 404 connection
+  # when the user is outside the organization; the caller must return the
+  # halted connection instead of continuing.
   defp fetch_organization_user(conn, organization, id) do
     if organization.slug == "authify-global" do
       {:ok, Accounts.get_user_globally!(id)}
@@ -643,6 +593,7 @@ defmodule AuthifyWeb.UsersController do
           |> put_status(:not_found)
           |> put_view(AuthifyWeb.ErrorHTML)
           |> render(:"404")
+          |> halt()
 
         {:not_found, halted_conn}
       end

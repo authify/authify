@@ -3,9 +3,12 @@ defmodule AuthifyWeb.API.PatsController do
   Management API endpoints for personal access token lifecycle management.
 
   Personal access tokens are self-sovereign credentials: only the owner can
-  create one, using the `profile:write` scope. Organization administrators may
-  list (metadata only) and revoke other users' tokens in their organization
-  with the `users:read` and `users:write` scopes.
+  create one, using the `profile:write` scope. A created token can only grant
+  scopes its creator holds (for PAT callers) and is entitled to grant for its
+  role (for every user caller), so a token never exceeds its creator's
+  privileges. Organization administrators may list (metadata only) and revoke
+  other users' tokens in their organization with the `users:read` and
+  `users:write` scopes.
 
   Token values are only returned once, in the create response.
   """
@@ -13,7 +16,7 @@ defmodule AuthifyWeb.API.PatsController do
   use AuthifyWeb.API.BaseController
 
   alias Authify.Accounts
-  alias Authify.Accounts.{PersonalAccessToken, User}
+  alias Authify.Accounts.PersonalAccessToken
   alias Authify.PersonalAccessTokens
   alias AuthifyWeb.Helpers.AuditHelper
 
@@ -61,6 +64,7 @@ defmodule AuthifyWeb.API.PatsController do
     with :ok <- ensure_self_service_identity(conn, current_user, params["user_id"]),
          :ok <- ensure_scope(conn, "profile:write"),
          :ok <- ensure_scope_subset(conn, scopes),
+         :ok <- ensure_creator_scope_entitlement(conn, current_user, scopes),
          {:ok, pat} <-
            PersonalAccessTokens.create_personal_access_token(
              current_user,
@@ -134,9 +138,13 @@ defmodule AuthifyWeb.API.PatsController do
               end
             else
               with :ok <- ensure_scope(conn, "users:write"),
-                   {:ok, target_user} <-
+                   {:ok, _target_user} <-
                      fetch_user_in_organization(conn, organization, token.user_id),
-                   :ok <- ensure_admin_actor(conn, target_user) do
+                   :ok <-
+                     ensure_admin_actor(
+                       conn,
+                       "Only organization administrators may manage tokens for other users"
+                     ) do
                 delete_token(conn, token, :admin)
               else
                 {:error, response} -> response
@@ -176,7 +184,11 @@ defmodule AuthifyWeb.API.PatsController do
     else
       with :ok <- ensure_scope(conn, "users:read"),
            {:ok, target_user} <- fetch_user_in_organization(conn, organization, user_id),
-           :ok <- ensure_admin_actor(conn, target_user) do
+           :ok <-
+             ensure_admin_actor(
+               conn,
+               "Only organization administrators may manage tokens for other users"
+             ) do
         organization
         |> PersonalAccessTokens.list_personal_access_tokens_in_organization(
           user_id: target_user.id
@@ -304,24 +316,29 @@ defmodule AuthifyWeb.API.PatsController do
          String.replace_suffix(requested_scope, ":read", ":write") in provided_scopes)
   end
 
-  defp ensure_admin_actor(conn, _target_user) do
-    organization = conn.assigns.current_organization
-    actor = conn.assigns[:current_user]
-
-    cond do
-      conn.assigns[:actor_type] == :application ->
+  # A user actor may only mint tokens with scopes their role entitles them
+  # to, on top of the token-scope subset rule above. Session and JWT callers
+  # hold every API scope, so without this check a non-admin could escalate
+  # through them; the entitlement is role-derived (see
+  # Authify.PersonalAccessTokens.allowed_creation_scopes/1).
+  #
+  # Unknown scope names are left to the changeset, as in ensure_scope_subset.
+  defp ensure_creator_scope_entitlement(conn, current_user, requested_scopes) do
+    case PersonalAccessTokens.check_creation_scopes(current_user, requested_scopes) do
+      :ok ->
         :ok
 
-      match?(%User{}, actor) and User.admin?(actor, organization.id) ->
-        :ok
-
-      true ->
+      {:error, unauthorized} ->
         {:error,
          render_error_response(
            conn,
            :forbidden,
-           "insufficient_permissions",
-           "Only organization administrators may manage tokens for other users"
+           "insufficient_scope",
+           "A personal access token cannot grant scopes its creator does not hold",
+           %{
+             requested: unauthorized,
+             provided: PersonalAccessTokens.allowed_creation_scopes(current_user)
+           }
          )}
     end
   end

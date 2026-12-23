@@ -119,28 +119,34 @@
                   </div>
                   <%= for {category, scopes} <- Authify.Scopes.scopes_by_category() do %>
                     <%= if category not in ["OAuth/OIDC"] do %>
-                      <div class="col-md-6 mb-3">
-                        <h6 class="text-muted small fw-bold">{category}</h6>
-                        <%= for {scope, description} <- scopes do %>
-                          <div class="form-check mb-2">
-                            <input
-                              class="form-check-input pat-scope"
-                              type="checkbox"
-                              id={"scope_#{String.replace(scope, ":", "_")}"}
-                              name="personal_access_token[scopes][]"
-                              value={scope}
-                            />
-                            <label
-                              class="form-check-label"
-                              for={"scope_#{String.replace(scope, ":", "_")}"}
-                            >
-                              <strong>{scope}</strong>
-                              <br />
-                              <small class="text-muted">{description}</small>
-                            </label>
-                          </div>
-                        <% end %>
-                      </div>
+                      <% visible_scopes =
+                        Enum.filter(scopes, fn {scope, _description} ->
+                          scope in @allowed_pat_scopes
+                        end) %>
+                      <%= if visible_scopes != [] do %>
+                        <div class="col-md-6 mb-3">
+                          <h6 class="text-muted small fw-bold">{category}</h6>
+                          <%= for {scope, description} <- visible_scopes do %>
+                            <div class="form-check mb-2">
+                              <input
+                                class="form-check-input pat-scope"
+                                type="checkbox"
+                                id={"scope_#{String.replace(scope, ":", "_")}"}
+                                name="personal_access_token[scopes][]"
+                                value={scope}
+                              />
+                              <label
+                                class="form-check-label"
+                                for={"scope_#{String.replace(scope, ":", "_")}"}
+                              >
+                                <strong>{scope}</strong>
+                                <br />
+                                <small class="text-muted">{description}</small>
+                              </label>
+                            </div>
+                          <% end %>
+                        </div>
+                      <% end %>
                     <% end %>
                   <% end %>
                 </div>

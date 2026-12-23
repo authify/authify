@@ -9,11 +9,49 @@ defmodule AuthifyWeb.API.BaseController do
   import Plug.Conn
   import Phoenix.Controller
 
+  alias Authify.Accounts.User
+
   defmacro __using__(_opts) do
     quote do
       use AuthifyWeb, :controller
       import AuthifyWeb.API.BaseController
       alias AuthifyWeb.Controllers.Shared.ResourceHelpers
+    end
+  end
+
+  @doc """
+  Returns true when the caller is an organization administrator or an
+  application (service account) credential.
+
+  Application credentials pass because an administrator granted them their
+  scopes when registering the application. User actors must be active
+  administrators of the current organization.
+  """
+  def admin_actor?(conn) do
+    conn.assigns[:actor_type] == :application or
+      (match?(%User{}, conn.assigns[:current_user]) and
+         User.admin?(conn.assigns[:current_user], conn.assigns.current_organization.id))
+  end
+
+  @doc """
+  Ensures the caller is an organization administrator (see `admin_actor?/1`).
+
+  Returns `:ok` or `{:error, response}` with a 403 the caller can return.
+  """
+  def ensure_admin_actor(
+        conn,
+        message \\ "Only organization administrators may perform this action"
+      ) do
+    if admin_actor?(conn) do
+      :ok
+    else
+      {:error,
+       render_error_response(
+         conn,
+         :forbidden,
+         "insufficient_permissions",
+         message
+       )}
     end
   end
 

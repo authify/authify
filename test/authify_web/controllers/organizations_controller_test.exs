@@ -103,4 +103,41 @@ defmodule AuthifyWeb.OrganizationsControllerTest do
       :telemetry.detach(ref)
     end
   end
+
+  describe "global organization guards" do
+    test "cannot delete the global organization", %{conn: conn, global_org: global_org} do
+      conn = delete(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}")
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Cannot delete the global"
+
+      # The global organization still exists
+      assert Authify.Accounts.get_organization_by_slug("authify-global")
+    end
+
+    test "cannot disable the global organization", %{conn: conn, global_org: global_org} do
+      conn = patch(conn, ~p"/#{global_org.slug}/organizations/#{global_org.id}/disable")
+
+      assert redirected_to(conn) == ~p"/#{global_org.slug}/organizations/#{global_org.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Cannot disable the global"
+
+      # The global organization is still active
+      assert Authify.Accounts.get_organization_by_slug("authify-global").active
+    end
+
+    test "can disable a non-global organization", %{conn: conn} do
+      test_org = organization_fixture()
+
+      conn =
+        patch(
+          conn,
+          ~p"/#{conn.assigns.current_organization.slug}/organizations/#{test_org.id}/disable"
+        )
+
+      assert redirected_to(conn) ==
+               ~p"/#{conn.assigns.current_organization.slug}/organizations/#{test_org.id}"
+
+      refute Authify.Repo.reload!(test_org).active
+    end
+  end
 end

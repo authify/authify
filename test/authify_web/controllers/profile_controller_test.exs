@@ -436,8 +436,10 @@ defmodule AuthifyWeb.ProfileControllerTest do
       end
     end
 
-    test "creates personal access token with invitation scopes", %{conn: conn, user: user} do
+    test "admin can create personal access token with invitation scopes", %{user: user} do
       organization = user.organization
+      admin = admin_user_fixture(organization)
+      conn = log_in_user(build_conn(), admin)
 
       pat_params = %{
         "name" => "Invitations API Token",
@@ -463,7 +465,7 @@ defmodule AuthifyWeb.ProfileControllerTest do
       assert response =~ "invitations:read, invitations:write, users:read"
 
       # Verify token was created in database with correct scopes
-      tokens = PersonalAccessTokens.list_personal_access_tokens(user)
+      tokens = PersonalAccessTokens.list_personal_access_tokens(admin)
       token = Enum.find(tokens, &(&1.name == "Invitations API Token"))
 
       assert token.name == "Invitations API Token"
@@ -475,7 +477,7 @@ defmodule AuthifyWeb.ProfileControllerTest do
                "users:read"
              ]
 
-      assert token.user_id == user.id
+      assert token.user_id == admin.id
       assert token.organization_id == organization.id
 
       # Verify token has the expected scopes
@@ -497,6 +499,70 @@ defmodule AuthifyWeb.ProfileControllerTest do
 
       assert Enum.sort(event.metadata["scopes"]) ==
                ["invitations:read", "invitations:write", "users:read"]
+    end
+
+    test "non-admin cannot mint a token with management scopes", %{conn: conn, user: user} do
+      organization = user.organization
+
+      pat_params = %{
+        "name" => "Escalated Token",
+        "scopes" => ["users:write"]
+      }
+
+      conn =
+        post(conn, ~p"/#{organization.slug}/profile/personal-access-tokens",
+          personal_access_token: pat_params
+        )
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/profile/personal-access-tokens"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "not permitted to grant"
+
+      # No token was created
+      assert PersonalAccessTokens.list_personal_access_tokens(user) == []
+    end
+
+    test "non-admin can still mint profile-scoped tokens", %{conn: conn, user: user} do
+      organization = user.organization
+
+      pat_params = %{
+        "name" => "Self Service Token",
+        "scopes" => ["profile:read", "profile:write"]
+      }
+
+      conn =
+        post(conn, ~p"/#{organization.slug}/profile/personal-access-tokens",
+          personal_access_token: pat_params
+        )
+
+      assert redirected_to(conn) == ~p"/#{organization.slug}/profile/personal-access-tokens"
+
+      tokens = PersonalAccessTokens.list_personal_access_tokens(user)
+      assert length(tokens) == 1
+      assert PersonalAccessToken.scopes_list(hd(tokens)) == ["profile:read", "profile:write"]
+    end
+
+    test "PAT page only offers scopes the user may grant", %{conn: conn, user: user} do
+      organization = user.organization
+      admin = admin_user_fixture(organization)
+
+      # A non-admin sees only the self-service profile scopes in the form
+      conn = get(conn, ~p"/#{organization.slug}/profile/personal-access-tokens")
+      response = html_response(conn, 200)
+
+      assert response =~ ~s(value="profile:read")
+      assert response =~ ~s(value="profile:write")
+      refute response =~ ~s(value="users:write")
+
+      # An admin sees the management scopes
+      admin_conn = log_in_user(build_conn(), admin)
+
+      admin_response =
+        html_response(
+          get(admin_conn, ~p"/#{organization.slug}/profile/personal-access-tokens"),
+          200
+        )
+
+      assert admin_response =~ ~s(value="users:write")
     end
   end
 
