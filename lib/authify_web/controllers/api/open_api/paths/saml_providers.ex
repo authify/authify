@@ -106,7 +106,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.SamlProviders do
       tags: ["SAML Providers"],
       summary: "Create SAML provider",
       description:
-        "Register a new SAML 2.0 service provider in the organization. Requires `saml:write` scope.",
+        "Register a new SAML 2.0 service provider in the organization. Requires " <>
+          "`saml:write` scope and an organization administrator actor (SAML provider " <>
+          "management is admin-only, mirroring the web application).",
       security: [
         %{"OAuth2" => ["saml:write"]},
         %{"BearerAuth" => []},
@@ -294,7 +296,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.SamlProviders do
     %{
       tags: ["SAML Providers"],
       summary: "Update SAML provider",
-      description: "Update a SAML service provider's configuration. Requires `saml:write` scope.",
+      description:
+        "Update a SAML service provider's configuration. Requires `saml:write` " <>
+          "scope and an organization administrator actor (see create).",
       security: [
         %{"OAuth2" => ["saml:write"]},
         %{"BearerAuth" => []},
@@ -369,7 +373,8 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.SamlProviders do
       tags: ["SAML Providers"],
       summary: "Delete SAML provider",
       description:
-        "Delete a SAML service provider from the organization. Requires `saml:write` scope.",
+        "Delete a SAML service provider from the organization. Requires " <>
+          "`saml:write` scope and an organization administrator actor (see create).",
       security: [
         %{"OAuth2" => ["saml:write"]},
         %{"BearerAuth" => []},

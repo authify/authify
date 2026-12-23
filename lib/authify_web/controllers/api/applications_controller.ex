@@ -119,9 +119,23 @@ defmodule AuthifyWeb.API.ApplicationsController do
   POST /{org_slug}/api/applications
 
   Create a new OAuth application in the current organization.
-  Requires applications:write for oauth2_app or management_app:write for management_api_app.
+  Requires applications:write for oauth2_app or management_app:write for
+  management_api_app, and an administrator actor: application management can
+  grant management scopes and mint service-account (client_credentials)
+  credentials whose actor passes `admin_actor?/1`, so it is restricted to
+  organization administrators to close that escalation path.
   """
   def create(conn, _params) do
+    case ensure_admin_actor(conn, "Only organization administrators may manage applications") do
+      :ok ->
+        create_application(conn)
+
+      {:error, response} ->
+        response
+    end
+  end
+
+  defp create_application(conn) do
     case validate_application_body(conn) do
       :ok ->
         application_params = conn.body_params["application"]
@@ -189,9 +203,20 @@ defmodule AuthifyWeb.API.ApplicationsController do
   PUT /{org_slug}/api/applications/:id
 
   Update an OAuth application's configuration.
-  Requires applications:write for oauth2_app or management_app:write for management_api_app.
+  Requires applications:write for oauth2_app or management_app:write for
+  management_api_app, and an administrator actor (see `create/1`).
   """
   def update(conn, %{"id" => id}) do
+    case ensure_admin_actor(conn, "Only organization administrators may manage applications") do
+      :ok ->
+        update_application(conn, id)
+
+      {:error, response} ->
+        response
+    end
+  end
+
+  defp update_application(conn, id) do
     case validate_application_body(conn) do
       :ok ->
         application_params = conn.body_params["application"]
@@ -259,9 +284,20 @@ defmodule AuthifyWeb.API.ApplicationsController do
   DELETE /{org_slug}/api/applications/:id
 
   Delete an OAuth application from the organization.
-  Requires applications:write for oauth2_app or management_app:write for management_api_app.
+  Requires applications:write for oauth2_app or management_app:write for
+  management_api_app, and an administrator actor (see `create/1`).
   """
   def delete(conn, %{"id" => id}) do
+    case ensure_admin_actor(conn, "Only organization administrators may manage applications") do
+      :ok ->
+        delete_application(conn, id)
+
+      {:error, response} ->
+        response
+    end
+  end
+
+  defp delete_application(conn, id) do
     scopes = conn.assigns[:current_scopes] || []
     organization = conn.assigns.current_organization
 
@@ -312,9 +348,20 @@ defmodule AuthifyWeb.API.ApplicationsController do
   POST /{org_slug}/api/applications/:id/regenerate-secret
 
   Generate a new client secret for the OAuth application.
-  Requires applications:write for oauth2_app or management_app:write for management_api_app.
+  Requires applications:write for oauth2_app or management_app:write for
+  management_api_app, and an administrator actor (see `create/1`).
   """
   def regenerate_secret(conn, %{"application_id" => id}) do
+    case ensure_admin_actor(conn, "Only organization administrators may manage applications") do
+      :ok ->
+        regenerate_application_secret(conn, id)
+
+      {:error, response} ->
+        response
+    end
+  end
+
+  defp regenerate_application_secret(conn, id) do
     scopes = conn.assigns[:current_scopes] || []
     organization = conn.assigns.current_organization
 

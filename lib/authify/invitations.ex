@@ -99,8 +99,18 @@ defmodule Authify.Invitations do
 
   @doc """
   Updates an invitation.
+
+  Organization placement is immutable after creation: an invitation belongs
+  to the organization it was created in. Any `organization_id` in the update
+  attributes is stripped so a request cannot move an invitation across
+  organizations.
   """
   def update_invitation(invitation, attrs) do
+    attrs =
+      attrs
+      |> Map.delete("organization_id")
+      |> Map.delete(:organization_id)
+
     invitation
     |> Invitation.changeset(attrs)
     |> Repo.update()

@@ -522,4 +522,161 @@ defmodule AuthifyWeb.API.ApplicationsControllerTest do
       assert response["error"]["type"] == "insufficient_scope"
     end
   end
+
+  describe "admin actor gating" do
+    test "rejects a non-administrator creating an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Application management can grant management scopes and mint
+      # service-account credentials, so it requires an administrator actor.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Test App",
+          "redirect_uris" => "https://example.com/callback",
+          "scopes" => "openid email"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "rejects a non-administrator minting a management_api_app with client_credentials", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Escalation path: a non-admin holding management scopes tries to mint a
+      # service-account application whose actor would pass admin_actor?/1 and
+      # bypass every admin gate. The admin-actor gate blocks it.
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Escalation App",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write certificates:write"
+        }
+      }
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications", application_attrs)
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # No application was created
+      {apps, _total} =
+        OAuth.list_all_applications(organization, ["management_api_app"], page: 1, per_page: 25)
+
+      assert apps == []
+    end
+
+    test "allows an administrator to create a management_api_app", %{
+      conn: conn,
+      organization: organization
+    } do
+      # Legitimate flow: administrators can still mint service-account
+      # applications with management scopes.
+      conn =
+        conn
+        |> assign(:current_scopes, ["management_app:read", "management_app:write"])
+
+      application_attrs = %{
+        "application" => %{
+          "name" => "Service Account",
+          "application_type" => "management_api_app",
+          "grant_types" => "client_credentials",
+          "scopes" => "users:write"
+        }
+      }
+
+      assert %{"data" => %{"attributes" => attributes}} =
+               conn
+               |> post("/#{organization.slug}/api/applications", application_attrs)
+               |> json_response(201)
+
+      assert attributes["application_type"] == "management_api_app"
+    end
+
+    test "rejects a non-administrator updating an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> put(
+          "/#{organization.slug}/api/applications/#{application.id}",
+          %{"application" => %{"name" => "Updated"}}
+        )
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+
+    test "rejects a non-administrator deleting an application", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> delete("/#{organization.slug}/api/applications/#{application.id}")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+
+      # The application still exists
+      assert OAuth.get_application!(application.id, organization)
+    end
+
+    test "rejects a non-administrator regenerating a client secret", %{
+      conn: conn,
+      organization: organization
+    } do
+      application = application_fixture(organization: organization)
+      regular_user = user_fixture(organization: organization, role: "user")
+
+      conn =
+        conn
+        |> assign(:current_user, regular_user)
+
+      response =
+        conn
+        |> post("/#{organization.slug}/api/applications/#{application.id}/regenerate-secret")
+        |> json_response(403)
+
+      assert response["error"]["type"] == "insufficient_permissions"
+    end
+  end
 end

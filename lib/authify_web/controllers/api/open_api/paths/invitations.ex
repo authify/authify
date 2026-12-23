@@ -68,7 +68,10 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Invitations do
       post: %{
         tags: ["Invitations"],
         summary: "Create invitation",
-        description: "Create a new invitation for a user to join the organization",
+        description:
+          "Create a new invitation for a user to join the organization. Requires " <>
+            "`invitations:write` scope and an organization administrator actor: " <>
+            "invitation management is admin-only, mirroring the web application.",
         security: [
           %{"OAuth2" => ["invitations:write"]},
           %{"BearerAuth" => []},
@@ -148,7 +151,10 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Invitations do
       put: %{
         tags: ["Invitations"],
         summary: "Update invitation",
-        description: "Update an invitation's properties",
+        description:
+          "Update an invitation's properties. Requires `invitations:write` scope and " <>
+            "an organization administrator actor (see create); organization placement " <>
+            "cannot be changed.",
         security: [
           %{"OAuth2" => ["invitations:write"]},
           %{"BearerAuth" => []},
@@ -195,7 +201,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Invitations do
       delete: %{
         tags: ["Invitations"],
         summary: "Delete invitation",
-        description: "Delete/cancel an invitation",
+        description:
+          "Delete/cancel an invitation. Requires `invitations:write` scope and an " <>
+            "organization administrator actor (see create).",
         security: [
           %{"OAuth2" => ["invitations:write"]},
           %{"BearerAuth" => []},

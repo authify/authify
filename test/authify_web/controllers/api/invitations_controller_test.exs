@@ -536,6 +536,26 @@ defmodule AuthifyWeb.API.InvitationsControllerTest do
       assert Authify.Invitations.get_invitation!(invitation.id).role == "user"
     end
 
+    test "does not allow moving an invitation across organizations", %{
+      conn: conn,
+      invitation1: invitation,
+      organization: organization
+    } do
+      # Organization placement is immutable: an update cannot move an
+      # invitation to another organization.
+      other_org = organization_fixture()
+
+      conn =
+        put(conn, "/#{organization.slug}/api/invitations/#{invitation.id}", %{
+          "invitation" => %{"organization_id" => other_org.id}
+        })
+
+      assert json_response(conn, 200)
+
+      updated = Authify.Repo.get!(Authify.Accounts.Invitation, invitation.id)
+      assert updated.organization_id == organization.id
+    end
+
     test "returns error for missing invitation parameters", %{
       conn: conn,
       invitation1: invitation,

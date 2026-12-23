@@ -66,7 +66,10 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
         tags: ["Certificates"],
         summary: "Create certificate",
         description:
-          "Create a new certificate or generate one automatically. Requires `certificates:write` scope.",
+          "Create a new certificate or generate one automatically. Requires " <>
+            "`certificates:write` scope and an organization administrator actor: the " <>
+            "changeset accepts caller-supplied private keys, certificate material, and " <>
+            "organization placement, so certificate management is admin-only.",
         security: [
           %{"OAuth2" => ["certificates:write"]},
           %{"BearerAuth" => []},
@@ -141,7 +144,10 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
       put: %{
         tags: ["Certificates"],
         summary: "Update certificate",
-        description: "Update a certificate's metadata. Requires `certificates:write` scope.",
+        description:
+          "Update a certificate's metadata. Requires `certificates:write` scope and " <>
+            "an organization administrator actor (see create); organization placement " <>
+            "cannot be changed.",
         security: [
           %{"OAuth2" => ["certificates:write"]},
           %{"BearerAuth" => []},
@@ -184,7 +190,8 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
         tags: ["Certificates"],
         summary: "Delete certificate",
         description:
-          "Delete a certificate from the organization. Requires `certificates:write` scope.",
+          "Delete a certificate from the organization. Requires " <>
+            "`certificates:write` scope and an organization administrator actor (see create).",
         security: [
           %{"OAuth2" => ["certificates:write"]},
           %{"BearerAuth" => []},
@@ -218,7 +225,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
       patch: %{
         tags: ["Certificates"],
         summary: "Activate certificate",
-        description: "Activate a certificate for use. Requires `certificates:write` scope.",
+        description:
+          "Activate a certificate for use. Requires `certificates:write` scope and " <>
+            "an organization administrator actor (see create).",
         security: [
           %{"OAuth2" => ["certificates:write"]},
           %{"BearerAuth" => []},
@@ -260,7 +269,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
       patch: %{
         tags: ["Certificates"],
         summary: "Deactivate certificate",
-        description: "Deactivate a certificate. Requires `certificates:write` scope.",
+        description:
+          "Deactivate a certificate. Requires `certificates:write` scope and an " <>
+            "organization administrator actor (see create).",
         security: [
           %{"OAuth2" => ["certificates:write"]},
           %{"BearerAuth" => []},
@@ -303,7 +314,9 @@ defmodule AuthifyWeb.API.OpenAPI.Paths.Certificates do
         tags: ["Certificates"],
         summary: "Download certificate or private key",
         description:
-          "Download the certificate or private key file. Requires `certificates:write` scope for private key access.",
+          "Download the certificate or private key file. The public certificate PEM " <>
+            "requires `certificates:read` scope; the signing private key additionally " <>
+            "requires an organization administrator actor (see create).",
         security: [
           %{"OAuth2" => ["certificates:read"]},
           %{"BearerAuth" => []},

@@ -430,6 +430,28 @@ defmodule AuthifyWeb.API.CertificatesControllerTest do
       assert Certificates.get_certificate!(certificate.id, organization).name ==
                "SAML Signing Cert"
     end
+
+    test "does not allow moving a certificate across organizations", %{
+      conn: conn,
+      certificate1: certificate,
+      organization: organization
+    } do
+      # Organization placement is immutable: an update cannot move a
+      # certificate to another organization (which would also let a caller
+      # deactivate another organization's certificate).
+      other_org = organization_fixture()
+
+      conn =
+        put(conn, "/#{organization.slug}/api/certificates/#{certificate.id}", %{
+          "certificate" => %{"name" => "Renamed", "organization_id" => other_org.id}
+        })
+
+      assert json_response(conn, 200)
+
+      updated = Authify.Repo.get!(Authify.Accounts.Certificate, certificate.id)
+      assert updated.name == "Renamed"
+      assert updated.organization_id == organization.id
+    end
   end
 
   describe "DELETE /api/certificates/:id" do
