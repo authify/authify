@@ -29,6 +29,12 @@ config :authify, AuthifyWeb.Endpoint,
 # default for dev/test over plain HTTP; enabled in production (see prod.exs).
 config :authify, :session_secure, false
 
+# Reverse proxies that may set X-Forwarded-For. Empty by default: forwarding
+# headers from untrusted peers are ignored and the direct peer address is used.
+# Configure with a list of IPs/CIDRs, or via the TRUSTED_PROXIES environment
+# variable (comma-separated) in runtime.exs.
+config :authify, :trusted_proxies, []
+
 # Configures the mailer
 #
 # By default it uses the "Local" adapter which stores the emails

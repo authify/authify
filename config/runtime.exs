@@ -68,6 +68,22 @@ if api_base_url = System.get_env("API_BASE_URL") do
   config :authify, :api_base_url, api_base_url
 end
 
+# ## Trusted Reverse Proxy Configuration
+#
+# Comma-separated list of IP addresses and/or CIDR ranges of reverse proxies
+# (load balancers, ingresses, local reverse proxies) that connect directly to
+# Authify and are allowed to supply X-Forwarded-For. Empty by default so
+# X-Forwarded-For is ignored unless a proxy is explicitly configured.
+#
+# Only list addresses that can reach Authify directly; never trust broad
+# public ranges. Examples:
+#   TRUSTED_PROXIES=127.0.0.1
+#   TRUSTED_PROXIES=127.0.0.0/8,::1
+#   TRUSTED_PROXIES=10.0.0.0/8,fd00::/8
+config :authify,
+       :trusted_proxies,
+       AuthifyWeb.Helpers.ClientIP.parse_trusted_proxies(System.get_env("TRUSTED_PROXIES", ""))
+
 # ## Cluster Configuration
 #
 # Configure libcluster for distributed Elixir in production (Kubernetes)

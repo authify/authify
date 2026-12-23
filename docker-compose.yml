@@ -54,6 +54,11 @@ services:
       # Metrics (optional)
       ENABLE_METRICS: "true"
 
+      # Reverse proxies allowed to set X-Forwarded-For (optional; empty by
+      # default, which ignores X-Forwarded-For). Set to the proxy IP/CIDR if
+      # Authify is placed behind a reverse proxy on this or another host.
+      # TRUSTED_PROXIES: "172.16.0.0/12"
+
     volumes:
       # Optional: Mount config for runtime configuration
       - ./config/runtime.exs:/app/config/runtime.exs:ro

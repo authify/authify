@@ -1,0 +1,274 @@
+defmodule AuthifyWeb.Helpers.ClientIP do
+  @moduledoc """
+  Resolves the client IP address for a connection, safely handling
+  `X-Forwarded-For` headers.
+
+  `X-Forwarded-For` is only honored when the immediate TCP peer
+  (`conn.remote_ip`) is in the configured trusted proxy list. The forwarded
+  chain is parsed from right to left, skipping trusted proxies, so entries
+  supplied by the client cannot be used to spoof the resolved address.
+  Connections from untrusted peers always use the peer address and ignore any
+  forwarding headers.
+
+  Malformed forwarding entries stop the right-to-left walk and return the
+  last validated hop (or the peer address), never an attacker-controlled
+  entry further to the left.
+
+  ## Configuration
+
+  Configure a comma-separated list of IP addresses and/or CIDR ranges via the
+  application config `:trusted_proxies` or the `TRUSTED_PROXIES` environment
+  variable:
+
+      config :authify, :trusted_proxies, ["127.0.0.1", "10.0.0.0/8", "::1"]
+
+      TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8,fd00::/8"
+
+  The default is empty: no proxy is trusted, so `X-Forwarded-For` is ignored
+  unless explicitly configured. Only list proxies that connect directly to
+  Authify (for example a local reverse proxy or a Kubernetes ingress
+  controller's pod CIDR). Never list broad public ranges.
+  """
+
+  import Bitwise
+
+  @type ip_address :: :inet.ip_address()
+  @type cidr :: {ip_address(), non_neg_integer()}
+
+  @doc """
+  Returns the client IP address for the connection as a string.
+
+  Options:
+
+  - `:trusted_proxies` - override the configured trusted proxy list. Accepts a
+    comma-separated string or a list of IP/CIDR entries (strings or parsed
+    tuples). Primarily useful for tests.
+  """
+  @spec get_client_ip(Plug.Conn.t(), keyword()) :: String.t()
+  def get_client_ip(conn, opts \\ []) do
+    trusted_proxies =
+      case Keyword.fetch(opts, :trusted_proxies) do
+        {:ok, value} -> parse_trusted_proxies(value)
+        :error -> configured_trusted_proxies()
+      end
+
+    peer_ip = normalize_ip(conn.remote_ip)
+
+    if trusted_proxy?(peer_ip, trusted_proxies) do
+      resolve_forwarded_ip(conn, peer_ip, trusted_proxies)
+    else
+      peer_ip
+    end
+    |> format_ip()
+  end
+
+  @doc """
+  Parses a trusted proxy configuration into a list of `{ip, prefix_length}`
+  CIDR tuples.
+
+  Accepts a comma-separated string or a list containing strings and/or parsed
+  IP or CIDR tuples. Raises `ArgumentError` for malformed entries so operators
+  do not silently end up with a misconfigured trust list.
+  """
+  @spec parse_trusted_proxies(String.t() | [String.t() | ip_address() | cidr()] | nil) :: [
+          cidr()
+        ]
+  def parse_trusted_proxies(nil), do: []
+
+  def parse_trusted_proxies(value) when is_binary(value) do
+    value
+    |> String.split(",")
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&parse_proxy_entry!/1)
+  end
+
+  def parse_trusted_proxies(value) when is_list(value) do
+    Enum.flat_map(value, fn
+      entry when is_binary(entry) -> parse_trusted_proxies(entry)
+      entry -> [parse_proxy_entry!(entry)]
+    end)
+  end
+
+  def parse_trusted_proxies(other) do
+    raise ArgumentError,
+          "invalid trusted proxy configuration: #{inspect(other)}"
+  end
+
+  @doc """
+  Parses a single IP address string into a normalized `:inet.ip_address()`.
+  """
+  @spec parse_ip(String.t()) :: {:ok, ip_address()} | :error
+  def parse_ip(ip) when is_binary(ip) do
+    case :inet.parse_address(String.to_charlist(String.trim(ip))) do
+      {:ok, address} -> {:ok, normalize_ip(address)}
+      {:error, _reason} -> :error
+    end
+  end
+
+  defp configured_trusted_proxies do
+    :authify
+    |> Application.get_env(:trusted_proxies, [])
+    |> parse_trusted_proxies()
+  end
+
+  defp resolve_forwarded_ip(conn, peer_ip, trusted_proxies) do
+    conn
+    |> Plug.Conn.get_req_header("x-forwarded-for")
+    |> Enum.flat_map(&String.split(&1, ","))
+    |> Enum.reverse()
+    |> Enum.reduce_while(peer_ip, fn entry, last_valid_ip ->
+      case parse_ip(entry) do
+        {:ok, ip} ->
+          if trusted_proxy?(ip, trusted_proxies) do
+            {:cont, ip}
+          else
+            {:halt, ip}
+          end
+
+        :error ->
+          {:halt, last_valid_ip}
+      end
+    end)
+  end
+
+  defp trusted_proxy?(ip, trusted_proxies) do
+    Enum.any?(trusted_proxies, fn {network, prefix} ->
+      in_cidr?(ip, network, prefix)
+    end)
+  end
+
+  defp in_cidr?(ip, network, prefix) do
+    tuple_size(ip) == tuple_size(network) and
+      prefix_match?(ip_to_integer(ip), ip_to_integer(network), prefix, address_bits(ip))
+  end
+
+  defp prefix_match?(ip, network, prefix, bits) do
+    shift = bits - prefix
+    bsr(ip, shift) == bsr(network, shift)
+  end
+
+  defp ip_to_integer({a, b, c, d}) do
+    bsl(a, 24) + bsl(b, 16) + bsl(c, 8) + d
+  end
+
+  defp ip_to_integer({a, b, c, d, e, f, g, h}) do
+    Enum.reduce([a, b, c, d, e, f, g, h], 0, fn segment, acc ->
+      bsl(acc, 16) + segment
+    end)
+  end
+
+  defp address_bits(ip), do: if(tuple_size(ip) == 4, do: 32, else: 128)
+
+  # Normalize IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) to IPv4 so they match
+  # IPv4 trusted-proxy entries and share rate-limit buckets with IPv4 clients.
+  defp normalize_ip({0, 0, 0, 0, 0, 0xFFFF, high, low}) do
+    {bsr(high, 8), band(high, 0xFF), bsr(low, 8), band(low, 0xFF)}
+  end
+
+  defp normalize_ip(ip), do: ip
+
+  defp format_ip(ip) do
+    ip
+    |> :inet.ntoa()
+    |> List.to_string()
+  end
+
+  defp parse_proxy_entry!(entry) when is_binary(entry) do
+    trimmed = String.trim(entry)
+
+    case String.split(trimmed, "/", parts: 2) do
+      [address] ->
+        ip = parse_raw_address!(address, entry)
+        normalize_cidr(ip, address_bits(ip))
+
+      [address, prefix] ->
+        ip = parse_raw_address!(address, entry)
+        normalize_cidr(ip, parse_prefix!(prefix, address_bits(ip), entry))
+    end
+  end
+
+  defp parse_proxy_entry!({a, b, c, d} = ip)
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) do
+    normalize_cidr(ip, 32)
+  end
+
+  defp parse_proxy_entry!({a, b, c, d, e, f, g, h} = ip)
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
+              is_integer(e) and is_integer(f) and is_integer(g) and is_integer(h) do
+    normalize_cidr(ip, 128)
+  end
+
+  defp parse_proxy_entry!({{a, b, c, d} = ip, prefix})
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
+              is_integer(prefix) do
+    normalize_cidr(ip, prefix, 32)
+  end
+
+  defp parse_proxy_entry!({{a, b, c, d, e, f, g, h} = ip, prefix})
+       when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d) and
+              is_integer(e) and is_integer(f) and is_integer(g) and is_integer(h) and
+              is_integer(prefix) do
+    normalize_cidr(ip, prefix, 128)
+  end
+
+  defp parse_proxy_entry!(other) do
+    raise ArgumentError, "invalid trusted proxy entry: #{inspect(other)}"
+  end
+
+  defp normalize_cidr(ip, prefix), do: normalize_cidr(ip, prefix, address_bits(ip))
+
+  defp normalize_cidr(ip, prefix, max_bits) do
+    if valid_ip?(ip) and prefix in 0..max_bits do
+      normalize_mapped_cidr(ip, prefix)
+    else
+      raise ArgumentError, "invalid trusted proxy entry: #{inspect({ip, prefix})}"
+    end
+  end
+
+  defp normalize_mapped_cidr({0, 0, 0, 0, 0, 0xFFFF, _high, _low} = ip, prefix)
+       when prefix >= 96 do
+    {normalize_ip(ip), prefix - 96}
+  end
+
+  defp normalize_mapped_cidr(ip, prefix) when tuple_size(ip) == 4, do: {ip, prefix}
+
+  defp normalize_mapped_cidr({0, 0, 0, 0, 0, 0xFFFF, high, low}, prefix) do
+    # A mapped prefix shorter than /96 spans non-mapped IPv6 space, so keep it
+    # as IPv6 rather than narrowing it to an IPv4 CIDR.
+    {{0, 0, 0, 0, 0, 0xFFFF, high, low}, prefix}
+  end
+
+  defp normalize_mapped_cidr(ip, prefix), do: {ip, prefix}
+
+  defp valid_ip?({a, b, c, d}), do: valid_ipv4_segments?([a, b, c, d])
+
+  defp valid_ip?({a, b, c, d, e, f, g, h}),
+    do: valid_ipv6_segments?([a, b, c, d, e, f, g, h])
+
+  defp valid_ip?(_), do: false
+
+  defp valid_ipv4_segments?(segments), do: Enum.all?(segments, &(&1 in 0..255))
+
+  defp valid_ipv6_segments?(segments), do: Enum.all?(segments, &(&1 in 0..65_535))
+
+  defp parse_raw_address!(address, original) do
+    case :inet.parse_address(String.to_charlist(String.trim(address))) do
+      {:ok, ip} ->
+        ip
+
+      {:error, _reason} ->
+        raise ArgumentError, "invalid trusted proxy entry: #{inspect(original)}"
+    end
+  end
+
+  defp parse_prefix!(prefix, bits, original) do
+    case Integer.parse(String.trim(prefix)) do
+      {value, ""} when value >= 0 and value <= bits ->
+        value
+
+      _other ->
+        raise ArgumentError, "invalid trusted proxy entry: #{inspect(original)}"
+    end
+  end
+end

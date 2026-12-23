@@ -159,6 +159,28 @@ docker run --rm -p 4000:4000 -p 9568:9568 \
 
 This affects absolute URLs such as the OIDC discovery endpoints and the ID token `iss` claim.
 
+### Reverse proxies and client IPs
+
+Authify rate limits and audit logs use the client IP address. By default it uses
+the direct TCP peer address and ignores `X-Forwarded-For`, so clients cannot
+spoof their address to evade login/MFA rate limits. If Authify sits behind a
+reverse proxy or load balancer, list the proxy's IP address or CIDR range in
+`TRUSTED_PROXIES` (comma-separated; IPv4 and IPv6 supported). `X-Forwarded-For`
+is then honored only when the immediate peer matches the list, and the
+forwarded chain is parsed from right to left, skipping trusted proxies:
+
+```bash
+# Local reverse proxy on the same host
+-e TRUSTED_PROXIES="127.0.0.1,::1"
+
+# Kubernetes ingress controller or container network
+-e TRUSTED_PROXIES="10.0.0.0/8,fd00::/8"
+```
+
+Only list proxies that connect directly to Authify. The default is empty; do
+not list broad public ranges. The Kubernetes manifests set `TRUSTED_PROXIES` in
+`k8s/configmap.yaml` — adjust it to your cluster's ingress pod/node CIDR.
+
 > **Note:** Production marks the session cookie `Secure`, so it is only sent over HTTPS. If you run a production image over plain HTTP, sessions will not work unless you recompile with `config :authify, :session_secure, false` (see `config/prod.exs`).
 
 **For complete deployment options** including Docker Compose, Kubernetes manifests, scaling strategies, and operational best practices, see the **[Operations Guide](https://github.com/authify/authify/wiki/Operations)**.
