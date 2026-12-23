@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-22
+
+### Security
+
+- Closed a privilege-escalation chain in user and personal access token (PAT) handling. User changesets no longer mass-assign privileged fields: `organization_id`, `role`, `active`, and `password_reset_required` are excluded from the generic changeset, so request parameters can no longer move a user between organizations or escalate their role or status. Organization placement and role are set only by trusted creation paths and the explicit role endpoint; account status only through the explicit enable/disable paths
+- PAT creation is now restricted to the scopes the creator is entitled to. Organization administrators may mint the full management scope set, while other users may only mint the self-service scopes (`profile:read`, `profile:write`), closing a scope-escalation path where a low-privileged user could create a token with elevated scopes
+- Fixed several broken `halt/1` guards in the web controllers that could leak private keys (certificate downloads) or allow cross-organization user operations to proceed after a failed authorization check
+- The Management API now validates `active` as a strict boolean, rejecting nil or non-boolean values with a validation error instead of silently disabling an account; the global organization (`authify-global`) can no longer be disabled or re-slugged through any update path; and administrators can no longer demote themselves through the API role endpoint
+
 ## [0.30.1] - 2026-12-22
 
 ### Security
@@ -1025,7 +1034,8 @@ Initial release of Authify - Multi-tenant Identity Provider
 - Req for HTTP client operations
 - Prometheus metrics with telemetry
 - Bandit web server
-[Unreleased]: https://github.com/authify/authify/compare/v0.30.1...HEAD
+[Unreleased]: https://github.com/authify/authify/compare/v0.30.2...HEAD
+[0.30.2]: https://github.com/authify/authify/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/authify/authify/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/authify/authify/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/authify/authify/compare/v0.28.2...v0.29.0
