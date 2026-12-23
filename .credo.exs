@@ -45,7 +45,7 @@
         {Credo.Check.Refactor.FunctionArity, [max_arity: 8]},
         {Credo.Check.Refactor.LongQuoteBlocks, []},
         {Credo.Check.Refactor.MatchInCondition, []},
-        # Disabled - requires Elixir < 1.8.0, we're on 1.18.4
+        # Disabled - requires Elixir < 1.8.0, we're on 1.20.5
         {Credo.Check.Refactor.MapInto, false},
         {Credo.Check.Refactor.NegatedConditionsInUnless, []},
         {Credo.Check.Refactor.NegatedConditionsWithElse, []},
