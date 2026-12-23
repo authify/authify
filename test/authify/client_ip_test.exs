@@ -272,6 +272,16 @@ defmodule Authify.ClientIPTest do
       assert error.message =~ "not-an-ip"
     end
 
+    test "raises an explicit boot error for invalid application config values" do
+      error =
+        assert_raise ArgumentError, fn ->
+          ClientIP.parse_boot_trusted_proxies(["127.0.0.1", "bad-cidr"], ":trusted_proxies")
+        end
+
+      assert error.message =~ "cannot start: :trusted_proxies"
+      assert error.message =~ "bad-cidr"
+    end
+
     test "accepts already-parsed CIDR tuples without reparsing" do
       conn = conn_with({10, 1, 2, 3}, "198.51.100.7")
 

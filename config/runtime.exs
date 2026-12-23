@@ -82,13 +82,20 @@ end
 #   TRUSTED_PROXIES=127.0.0.1
 #   TRUSTED_PROXIES=127.0.0.0/8,::1
 #   TRUSTED_PROXIES=10.0.0.0/8,fd00::/8
-if trusted_proxies = System.get_env("TRUSTED_PROXIES") do
-  # When set, the environment variable overrides any list configured in
-  # config/*.exs. When unset, the application config value is left untouched.
-  config :authify,
-         :trusted_proxies,
-         Authify.ClientIP.parse_env_trusted_proxies(trusted_proxies)
-end
+# When set, the environment variable overrides any list configured in
+# config/*.exs. When unset, the application config list is validated and used.
+{trusted_proxies, trusted_proxies_source} =
+  case System.get_env("TRUSTED_PROXIES") do
+    nil -> {Application.get_env(:authify, :trusted_proxies, []), ":trusted_proxies"}
+    value -> {value, "TRUSTED_PROXIES"}
+  end
+
+config :authify,
+       :trusted_proxies,
+       Authify.ClientIP.parse_boot_trusted_proxies(
+         trusted_proxies,
+         trusted_proxies_source
+       )
 
 # ## Cluster Configuration
 #

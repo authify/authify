@@ -112,17 +112,27 @@ defmodule Authify.ClientIP do
   """
   @spec parse_env_trusted_proxies(String.t()) :: [cidr()]
   def parse_env_trusted_proxies(value) when is_binary(value) do
+    parse_boot_trusted_proxies(value, "TRUSTED_PROXIES")
+  end
+
+  @doc """
+  Parses trusted proxy configuration at application boot, raising an explicit
+  startup error naming the configuration source when entries are malformed.
+  """
+  @spec parse_boot_trusted_proxies(String.t() | [String.t() | ip_address() | cidr()], String.t()) ::
+          [cidr()]
+  def parse_boot_trusted_proxies(value, source) do
     parse_trusted_proxies(value)
   rescue
     error in ArgumentError ->
       reraise ArgumentError,
               """
-              cannot start: TRUSTED_PROXIES is not a valid list of IP addresses/CIDR ranges.
+              cannot start: #{source} is not a valid list of IP addresses/CIDR ranges.
 
               #{Exception.message(error)}
 
-              TRUSTED_PROXIES must be a comma-separated list of IPv4/IPv6 addresses or
-              CIDR ranges, for example: 127.0.0.1,10.0.0.0/8,fd00::/8
+              #{source} must be a comma-separated list or Elixir list of IPv4/IPv6
+              addresses or CIDR ranges, for example: 127.0.0.1,10.0.0.0/8,fd00::/8
               """,
               __STACKTRACE__
   end
