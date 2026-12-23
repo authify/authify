@@ -607,11 +607,15 @@ defmodule Authify.SAML.XML do
   end
 
   defp decode_decoded_saml(decoded) do
+    decoded = strip_utf8_bom(decoded)
+
     if String.starts_with?(String.trim_leading(decoded), "<") do
       {:ok, decoded}
     else
       case inflate_saml(decoded) do
         {:ok, inflated} ->
+          inflated = strip_utf8_bom(inflated)
+
           if String.starts_with?(String.trim_leading(inflated), "<") do
             {:ok, inflated}
           else
@@ -623,6 +627,9 @@ defmodule Authify.SAML.XML do
       end
     end
   end
+
+  defp strip_utf8_bom(<<"\xEF\xBB\xBF", rest::binary>>), do: rest
+  defp strip_utf8_bom(data), do: data
 
   defp inflate_saml(data) do
     case inflate_with_window_bits(data, -15) do

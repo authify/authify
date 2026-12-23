@@ -240,6 +240,20 @@ defmodule Authify.SAML.XMLSignatureTest do
       end
     end
 
+    test "returns an error when the signing key cannot be used", %{
+      certificate: certificate
+    } do
+      broken_certificate = %{
+        certificate
+        | private_key: "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----"
+      }
+
+      xml = "<root><Issuer>https://example.com</Issuer><child>value</child></root>"
+
+      assert {:error, reason} = XMLSignature.sign_xml(xml, broken_certificate)
+      assert String.contains?(reason, "Failed to sign XML")
+    end
+
     test "handles malformed XML gracefully", %{certificate: certificate} do
       malformed_xml = "<root><unclosed>"
 

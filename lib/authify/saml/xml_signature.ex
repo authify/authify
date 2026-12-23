@@ -23,9 +23,9 @@ defmodule Authify.SAML.XMLSignature do
     reference_uri = Keyword.get(options, :reference_uri, "")
 
     with {:ok, parsed, sentinel} <- parse_xml_document(xml_string),
-         {:ok, target_element} <- resolve_signing_target(parsed, reference_uri) do
-      canonical_xml = canonicalize_target(target_element, nil, sentinel)
-      signature_element = create_signature(canonical_xml, certificate, options)
+         {:ok, target_element} <- resolve_signing_target(parsed, reference_uri),
+         canonical_xml = canonicalize_target(target_element, nil, sentinel),
+         {:ok, signature_element} <- create_signature(canonical_xml, certificate, options) do
       signed_xml = insert_signature(xml_string, signature_element, options)
 
       if signed_xml == xml_string do
@@ -871,25 +871,29 @@ defmodule Authify.SAML.XMLSignature do
     canonical_signed_info = canonicalize_xml(signed_info)
 
     # Sign the canonical SignedInfo
-    signature_value = sign_data(canonical_signed_info, certificate)
-    signature_value_base64 = Base.encode64(signature_value)
+    with {:ok, signature_value} <- sign_data(canonical_signed_info, certificate) do
+      signature_value_base64 = Base.encode64(signature_value)
 
-    # Get certificate data for KeyInfo
-    cert_data = Certificate.certificate_data(certificate)
+      # Get certificate data for KeyInfo
+      cert_data = Certificate.certificate_data(certificate)
 
-    # Build complete signature element
-    """
-    <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="#{escape_attribute_value(signature_id, "")}">
-      #{signed_info}
-      <ds:SignatureValue>#{escape_text_value(signature_value_base64, "")}</ds:SignatureValue>
-      <ds:KeyInfo>
-        <ds:X509Data>
-          <ds:X509Certificate>#{escape_text_value(cert_data, "")}</ds:X509Certificate>
-        </ds:X509Data>
-      </ds:KeyInfo>
-    </ds:Signature>
-    """
-    |> String.trim()
+      # Build complete signature element
+      signature_element =
+        """
+        <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="#{escape_attribute_value(signature_id, "")}">
+          #{signed_info}
+          <ds:SignatureValue>#{escape_text_value(signature_value_base64, "")}</ds:SignatureValue>
+          <ds:KeyInfo>
+            <ds:X509Data>
+              <ds:X509Certificate>#{escape_text_value(cert_data, "")}</ds:X509Certificate>
+            </ds:X509Data>
+          </ds:KeyInfo>
+        </ds:Signature>
+        """
+        |> String.trim()
+
+      {:ok, signature_element}
+    end
   end
 
   defp create_signed_info(digest_base64, options) do
@@ -921,16 +925,20 @@ defmodule Authify.SAML.XMLSignature do
     case parse_private_key(private_key_pem) do
       {:ok, private_key} ->
         # Sign the data using RSA-SHA256
-        :public_key.sign(data, :sha256, private_key)
+        {:ok, :public_key.sign(data, :sha256, private_key)}
 
       {:error, reason} ->
-        # Return a recognizable error signature
-        :crypto.hash(:sha256, "ERROR_PARSING_PRIVATE_KEY_#{reason}")
+        {:error, reason}
     end
   rescue
     error ->
-      # Return a recognizable error signature
-      :crypto.hash(:sha256, "ERROR_SIGNING_DATA_#{inspect(error)}")
+      {:error, "signing_failed_#{inspect(error)}"}
+  catch
+    :exit, reason ->
+      {:error, "signing_failed_#{inspect(reason)}"}
+
+    :throw, reason ->
+      {:error, "signing_failed_#{inspect(reason)}"}
   end
 
   defp parse_private_key(private_key_pem) when is_binary(private_key_pem) do

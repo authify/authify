@@ -124,6 +124,13 @@ defmodule Authify.SAML.XMLTest do
       assert {:ok, request} = SAML.parse_saml_request(encoded)
       assert is_binary(request.request_id)
     end
+
+    test "accepts Base64 SAML requests with a UTF-8 BOM" do
+      xml = <<0xEF, 0xBB, 0xBF>> <> Authify.SAMLFixtures.sample_saml_request()
+
+      assert {:ok, request} = SAML.parse_saml_request(Base.encode64(xml))
+      assert is_binary(request.request_id)
+    end
   end
 
   describe "SAML response signing errors" do
