@@ -34,15 +34,15 @@ end
 
 # ## Encryption Configuration
 #
-# Password used to encrypt sensitive fields (private keys, tokens, etc.) before storing in the database.
-# This prevents sensitive data from being stored in plaintext.
-# Generate a strong password using: mix phx.gen.secret
-# Set via environment variable: ENCRYPTION_PASSWORD
-config :authify,
-       :encryption_password,
-       System.get_env("ENCRYPTION_PASSWORD") ||
-         System.get_env("SECRET_KEY_BASE") ||
-         "dev_encryption_password_change_in_production"
+# Password used to encrypt sensitive fields (private keys, tokens, etc.) before
+# storing in the database. This prevents sensitive data from being stored in
+# plaintext. Generate a strong password using: mix phx.gen.secret
+# Set via environment variable: ENCRYPTION_PASSWORD, with SECRET_KEY_BASE as
+# the fallback. Blank values are treated as unset, and in production a missing,
+# blank, or well-known placeholder value is rejected at boot (see
+# Authify.Secrets.encryption_password/1) — a public encryption password would
+# leave stored fields effectively unencrypted.
+config :authify, :encryption_password, Authify.Secrets.encryption_password(config_env())
 
 # ## Guardian JWT Secret Configuration
 #

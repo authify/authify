@@ -127,12 +127,14 @@ docker run --rm -p 4000:4000 -p 9568:9568 \
 
 `GUARDIAN_SECRET_KEY` signs and verifies Guardian JWTs. It falls back to
 `SECRET_KEY_BASE` when unset. There is no default key: production refuses
-to start when neither is set, or when either resolves to a well-known
+to start when `SECRET_KEY_BASE` is missing or blank, when neither JWT
+secret is available, or when either resolved secret is a well-known
 placeholder value (such as `CHANGE_ME...` or this repository's example
-manifest values) — `SECRET_KEY_BASE` gets the same check, because a public
-Phoenix secret would allow forging session cookies. Note that
-`SECRET_KEY_BASE` is still required in production for the Phoenix endpoint
-itself, so set both to distinct generated secrets in practice.
+manifest values). `SECRET_KEY_BASE` is still required in production for
+the Phoenix endpoint itself, so set both to distinct generated secrets in
+practice. `ENCRYPTION_PASSWORD` (the password used to encrypt sensitive
+database fields) falls back to `SECRET_KEY_BASE` and is held to the same
+standard: production refuses blank or placeholder values.
 
 Rotating `GUARDIAN_SECRET_KEY` (or the `SECRET_KEY_BASE` it falls back to)
 invalidates all existing JWTs (sessions and API tokens), so users will need

@@ -24,11 +24,13 @@ defmodule Authify.SecretsTest do
     guardian = System.get_env("GUARDIAN_SECRET_KEY")
     secret_key_base = System.get_env("SECRET_KEY_BASE")
     database_url = System.get_env("DATABASE_URL")
+    encryption_password = System.get_env("ENCRYPTION_PASSWORD")
 
     on_exit(fn ->
       restore_env("GUARDIAN_SECRET_KEY", guardian)
       restore_env("SECRET_KEY_BASE", secret_key_base)
       restore_env("DATABASE_URL", database_url)
+      restore_env("ENCRYPTION_PASSWORD", encryption_password)
     end)
 
     :ok
@@ -230,6 +232,10 @@ defmodule Authify.SecretsTest do
     end
 
     test "refuses to boot when no Guardian secret is available" do
+      # A real ENCRYPTION_PASSWORD keeps the encryption resolver (which runs
+      # earlier in runtime.exs) out of the way so this test isolates the
+      # Guardian guard.
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
       System.delete_env("GUARDIAN_SECRET_KEY")
       System.delete_env("SECRET_KEY_BASE")
 
@@ -239,6 +245,7 @@ defmodule Authify.SecretsTest do
     end
 
     test "refuses to boot on a placeholder SECRET_KEY_BASE" do
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
       System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
       System.put_env("SECRET_KEY_BASE", "CHANGE_ME_use_mix_phx_gen_secret")
 
@@ -248,12 +255,119 @@ defmodule Authify.SecretsTest do
     end
 
     test "refuses to boot on a blank SECRET_KEY_BASE" do
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
       System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
       System.put_env("SECRET_KEY_BASE", "   ")
 
       assert_raise RuntimeError, ~r/SECRET_KEY_BASE is missing or blank/, fn ->
         read_prod_runtime_config()
       end
+    end
+
+    test "refuses to boot on a placeholder GUARDIAN_SECRET_KEY" do
+      System.put_env("GUARDIAN_SECRET_KEY", "CHANGE_ME_use_mix_phx_gen_secret")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      assert_raise RuntimeError, ~r/placeholder/i, fn ->
+        read_prod_runtime_config()
+      end
+    end
+
+    test "refuses to boot when SECRET_KEY_BASE is unset even with a real GUARDIAN_SECRET_KEY" do
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
+      System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
+      System.delete_env("SECRET_KEY_BASE")
+
+      assert_raise RuntimeError, ~r/SECRET_KEY_BASE is missing or blank/, fn ->
+        read_prod_runtime_config()
+      end
+    end
+
+    test "falls back to SECRET_KEY_BASE for encryption when ENCRYPTION_PASSWORD is blank" do
+      System.put_env("GUARDIAN_SECRET_KEY", "real-guardian-secret")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+      System.put_env("ENCRYPTION_PASSWORD", "")
+
+      config = read_prod_runtime_config()
+
+      assert config[:authify][:encryption_password] == "real-phoenix-secret"
+    end
+  end
+
+  describe "encryption_password/1 in production" do
+    test "uses ENCRYPTION_PASSWORD when set" do
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      assert Secrets.encryption_password(:prod) == "real-encryption-password"
+    end
+
+    test "falls back to SECRET_KEY_BASE when ENCRYPTION_PASSWORD is unset" do
+      System.delete_env("ENCRYPTION_PASSWORD")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      assert Secrets.encryption_password(:prod) == "real-phoenix-secret"
+    end
+
+    test "refuses to boot when neither password is set" do
+      System.delete_env("ENCRYPTION_PASSWORD")
+      System.delete_env("SECRET_KEY_BASE")
+
+      assert_raise RuntimeError, ~r/ENCRYPTION_PASSWORD.*SECRET_KEY_BASE/s, fn ->
+        Secrets.encryption_password(:prod)
+      end
+    end
+
+    test "treats blank and whitespace-only values as unset" do
+      System.put_env("ENCRYPTION_PASSWORD", "  ")
+      System.delete_env("SECRET_KEY_BASE")
+
+      assert_raise RuntimeError, ~r/ENCRYPTION_PASSWORD.*SECRET_KEY_BASE/s, fn ->
+        Secrets.encryption_password(:prod)
+      end
+    end
+
+    test "rejects well-known placeholder values" do
+      for placeholder <- [
+            "dev_encryption_password_change_in_production",
+            "CHANGE_ME_use_mix_phx_gen_secret"
+          ] do
+        System.put_env("ENCRYPTION_PASSWORD", placeholder)
+        System.delete_env("SECRET_KEY_BASE")
+
+        assert_raise RuntimeError, ~r/placeholder/i, fn ->
+          Secrets.encryption_password(:prod)
+        end
+      end
+    end
+  end
+
+  describe "encryption_password/1 in dev/test" do
+    test "uses ENCRYPTION_PASSWORD when set" do
+      System.put_env("ENCRYPTION_PASSWORD", "real-encryption-password")
+      System.delete_env("SECRET_KEY_BASE")
+
+      for env <- [:dev, :test] do
+        assert Secrets.encryption_password(env) == "real-encryption-password"
+      end
+    end
+
+    test "falls back to SECRET_KEY_BASE when ENCRYPTION_PASSWORD is unset" do
+      System.delete_env("ENCRYPTION_PASSWORD")
+      System.put_env("SECRET_KEY_BASE", "real-phoenix-secret")
+
+      assert Secrets.encryption_password(:test) == "real-phoenix-secret"
+    end
+
+    test "boots with a local-only key when nothing is set" do
+      System.delete_env("ENCRYPTION_PASSWORD")
+      System.delete_env("SECRET_KEY_BASE")
+
+      key = Secrets.encryption_password(:test)
+
+      assert is_binary(key)
+      assert key != ""
+      refute key == @public_placeholder
     end
   end
 
