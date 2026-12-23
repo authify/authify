@@ -36,6 +36,12 @@ services:
 
       # Application
       SECRET_KEY_BASE: "CHANGE_ME_IN_PRODUCTION_use_mix_phx_gen_secret_to_generate_a_secure_key"
+      # Optional: dedicated JWT signing secret. Uncomment and set to a real
+      # secret (mix phx.gen.secret); when unset, SECRET_KEY_BASE is used for
+      # JWT signing. Production refuses to start when SECRET_KEY_BASE is
+      # missing or blank, or when either resolved secret is a well-known
+      # placeholder.
+      # GUARDIAN_SECRET_KEY: "use_mix_phx_gen_secret_to_generate_a_secure_key"
       PHX_HOST: "localhost"
       PORT: "4000"
 

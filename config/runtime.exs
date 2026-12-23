@@ -34,15 +34,24 @@ end
 
 # ## Encryption Configuration
 #
-# Password used to encrypt sensitive fields (private keys, tokens, etc.) before storing in the database.
-# This prevents sensitive data from being stored in plaintext.
-# Generate a strong password using: mix phx.gen.secret
-# Set via environment variable: ENCRYPTION_PASSWORD
-config :authify,
-       :encryption_password,
-       System.get_env("ENCRYPTION_PASSWORD") ||
-         System.get_env("SECRET_KEY_BASE") ||
-         "dev_encryption_password_change_in_production"
+# Password used to encrypt sensitive fields (private keys, tokens, etc.) before
+# storing in the database. This prevents sensitive data from being stored in
+# plaintext. Generate a strong password using: mix phx.gen.secret
+# Set via environment variable: ENCRYPTION_PASSWORD, with SECRET_KEY_BASE as
+# the fallback. Blank values are treated as unset, and in production a missing,
+# blank, or well-known placeholder value is rejected at boot (see
+# Authify.Secrets.encryption_password/1) — a public encryption password would
+# leave stored fields effectively unencrypted.
+config :authify, :encryption_password, Authify.Secrets.encryption_password(config_env())
+
+# ## Guardian JWT Secret Configuration
+#
+# Guardian signs and verifies JWTs (sessions and API tokens) with a secret
+# resolved here at boot, never at compile time, so a release can never bake
+# in a stale or placeholder value. GUARDIAN_SECRET_KEY takes precedence,
+# with SECRET_KEY_BASE as the fallback. In production the release refuses
+# to start when neither is set (see Authify.Secrets.guardian_secret_key/1).
+config :authify, Authify.Guardian, secret_key: Authify.Secrets.guardian_secret_key(config_env())
 
 # ## API Documentation Configuration
 #
@@ -105,13 +114,24 @@ if config_env() == :prod do
   # A default value is used in config/dev.exs and config/test.exs but you
   # want to use a different value for prod and you most likely don't want
   # to check this value into version control, so we use an environment
-  # variable instead.
+  # variable instead. Blank/whitespace-only values count as missing: a
+  # blank secret is public knowledge and Plug.Crypto will happily use it.
+  secret_key_base_env = System.get_env("SECRET_KEY_BASE")
+
   secret_key_base =
-    System.get_env("SECRET_KEY_BASE") ||
+    if is_binary(secret_key_base_env) and String.trim(secret_key_base_env) != "" do
+      secret_key_base_env
+    else
       raise """
-      environment variable SECRET_KEY_BASE is missing.
+      environment variable SECRET_KEY_BASE is missing or blank.
       You can generate one by calling: mix phx.gen.secret
       """
+    end
+
+  # A publicly known SECRET_KEY_BASE would let anyone forge session cookies
+  # (and it is the fallback for ENCRYPTION_PASSWORD), so production also
+  # refuses the placeholder values shipped in our example manifests.
+  Authify.Secrets.reject_public_placeholder!(secret_key_base, "SECRET_KEY_BASE")
 
   host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "4000")
