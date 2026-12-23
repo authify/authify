@@ -44,6 +44,15 @@ config :authify,
          System.get_env("SECRET_KEY_BASE") ||
          "dev_encryption_password_change_in_production"
 
+# ## Guardian JWT Secret Configuration
+#
+# Guardian signs and verifies JWTs (sessions and API tokens) with a secret
+# resolved here at boot, never at compile time, so a release can never bake
+# in a stale or placeholder value. GUARDIAN_SECRET_KEY takes precedence,
+# with SECRET_KEY_BASE as the fallback. In production the release refuses
+# to start when neither is set (see Authify.Secrets.guardian_secret_key/1).
+config :authify, Authify.Guardian, secret_key: Authify.Secrets.guardian_secret_key(config_env())
+
 # ## API Documentation Configuration
 #
 # Base URL for API documentation and OpenAPI spec generation.

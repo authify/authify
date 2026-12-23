@@ -57,12 +57,14 @@ config :logger, :default_formatter,
 config :phoenix, :json_library, Jason
 
 # Guardian configuration
-config :authify, Authify.Guardian,
-  issuer: "authify",
-  secret_key:
-    System.get_env("GUARDIAN_SECRET_KEY") ||
-      System.get_env("SECRET_KEY_BASE") ||
-      "your-secret-key-here-please-change-in-production"
+#
+# The JWT secret_key is intentionally NOT configured here. Compile-time
+# secrets are baked into the release, and any fallback value here would be
+# public knowledge (the Docker build sets no secrets), letting anyone forge
+# tokens. The secret is resolved from GUARDIAN_SECRET_KEY / SECRET_KEY_BASE
+# at boot in config/runtime.exs (see Authify.Secrets.guardian_secret_key/1),
+# which refuses to start production without one.
+config :authify, Authify.Guardian, issuer: "authify"
 
 # Oban job processing configuration
 config :authify, Oban,

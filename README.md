@@ -119,10 +119,16 @@ Pre-built container images are available from GitHub Container Registry:
 docker run --rm -p 4000:4000 -p 9568:9568 \
   -e DATABASE_URL="ecto://user:pass@host/authify" \
   -e SECRET_KEY_BASE="$(mix phx.gen.secret)" \
+  -e GUARDIAN_SECRET_KEY="$(mix phx.gen.secret)" \
   -e ENCRYPTION_PASSWORD="$(mix phx.gen.secret)" \
   -e PHX_HOST=auth.example.com \
   ghcr.io/authify/authify:latest
 ```
+
+`GUARDIAN_SECRET_KEY` signs and verifies Guardian JWTs. It falls back to
+`SECRET_KEY_BASE` when unset, but production refuses to start without one of
+the two — there is no default key. Rotating either secret invalidates all
+existing JWTs (sessions and API tokens), so users will need to sign in again.
 
 By default the externally advertised endpoint URL is `https://PHX_HOST` on port `443`. For plain HTTP deployments (CI or local development), override the advertised scheme and port:
 
@@ -130,6 +136,7 @@ By default the externally advertised endpoint URL is `https://PHX_HOST` on port 
 docker run --rm -p 4000:4000 -p 9568:9568 \
   -e DATABASE_URL="ecto://user:pass@host/authify" \
   -e SECRET_KEY_BASE="$(mix phx.gen.secret)" \
+  -e GUARDIAN_SECRET_KEY="$(mix phx.gen.secret)" \
   -e ENCRYPTION_PASSWORD="$(mix phx.gen.secret)" \
   -e PHX_HOST=localhost \
   -e URL_SCHEME=http \
