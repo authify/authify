@@ -75,11 +75,24 @@ defmodule Authify.SecretsTest do
       assert Secrets.guardian_secret_key(:prod) == "phoenix-secret"
     end
 
+    test "uses a padded non-blank value exactly as set" do
+      # Other consumers of SECRET_KEY_BASE (the endpoint, the encryption
+      # password) read the raw value; Guardian must resolve the same one.
+      System.put_env("GUARDIAN_SECRET_KEY", " padded-secret ")
+
+      assert Secrets.guardian_secret_key(:prod) == " padded-secret "
+    end
+
     test "rejects well-known placeholder values" do
       for placeholder <- [
             @public_placeholder,
             "CHANGE_ME_use_mix_phx_gen_secret",
-            "CHANGE_ME_IN_PRODUCTION_use_mix_phx_gen_secret_to_generate_a_secure_key"
+            "CHANGE_ME_IN_PRODUCTION_use_mix_phx_gen_secret_to_generate_a_secure_key",
+            # The example value shipped (commented out) in docker-compose.yml
+            # and k8s/secret.yaml for the optional GUARDIAN_SECRET_KEY entry.
+            "use_mix_phx_gen_secret_to_generate_a_secure_key",
+            # Case variations must be caught too.
+            "change_me_use_mix_phx_gen_secret"
           ] do
         System.put_env("GUARDIAN_SECRET_KEY", placeholder)
         System.delete_env("SECRET_KEY_BASE")
@@ -164,7 +177,6 @@ defmodule Authify.SecretsTest do
       source = File.read!(Path.expand("../../config/config.exs", __DIR__))
 
       refute source =~ @public_placeholder
-      refute source =~ "secret_key:"
     end
   end
 

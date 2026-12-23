@@ -9,10 +9,11 @@ defmodule Authify.Secrets do
   """
 
   # Literals that are public knowledge: the old compile-time fallback and the
-  # placeholder values shipped in this repository's example manifests.
+  # example values shipped (commented out) in this repository's manifests.
   # Production must never accept them as secrets.
   @public_literals [
-    "your-secret-key-here-please-change-in-production"
+    "your-secret-key-here-please-change-in-production",
+    "use_mix_phx_gen_secret_to_generate_a_secure_key"
   ]
 
   @doc """
@@ -75,21 +76,24 @@ defmodule Authify.Secrets do
   end
 
   # Reads an environment variable, treating blank or whitespace-only values
-  # as unset.
+  # as unset. Non-blank values are returned exactly as set, so every consumer
+  # of the same variable (e.g. the endpoint's secret_key_base in
+  # config/runtime.exs) resolves the same value.
   defp fetch_env(name) do
     case System.get_env(name) do
       nil ->
         nil
 
       value ->
-        case String.trim(value) do
-          "" -> nil
-          trimmed -> trimmed
+        if String.trim(value) == "" do
+          nil
+        else
+          value
         end
     end
   end
 
   defp public_placeholder?(secret) do
-    String.starts_with?(secret, "CHANGE_ME") or secret in @public_literals
+    String.contains?(String.upcase(secret), "CHANGE_ME") or secret in @public_literals
   end
 end
